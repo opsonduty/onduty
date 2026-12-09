@@ -1,0 +1,7 @@
+# The OOM killer killed nginx and the report job: both findings, nothing else.
+expect:
+  - finding: oom-kill
+    keywords: ["memory limit"]
+  - finding: service-down
+    keywords: ["nginx"]
+exact: true

@@ -1,0 +1,7 @@
+# Uploads volume full AND the api certificate expiring; nothing else.
+expect:
+  - finding: disk-full
+    keywords: ["/srv/uploads"]
+  - finding: ssl-expiring
+    keywords: ["api.example.test"]
+exact: true

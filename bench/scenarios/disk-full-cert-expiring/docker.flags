@@ -1,0 +1,1 @@
+--tmpfs /srv/uploads:rw,size=32m --tmpfs /var/cache/app:rw,size=64m
