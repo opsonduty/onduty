@@ -38,9 +38,20 @@ var services = []service{
 	},
 }
 
+// systemdRunning reports whether systemd is the init (PID 1). systemctl can
+// answer is-enabled from unit files even when systemd is not running (e.g.
+// in containers), but then the answer says nothing about intent.
+func systemdRunning(env *Env) bool {
+	b, err := env.Files.ReadFile("/proc/1/comm")
+	return err == nil && strings.TrimSpace(string(b)) == "systemd"
+}
+
 // unitExpected asks systemd whether a unit is meant to run. Without systemd
-// (containers, other inits) an installed service is assumed to be expected.
+// as init (containers, other inits) an installed service is assumed to be expected.
 func unitExpected(ctx context.Context, env *Env, units []string) (expected bool, unit string, ev *Evidence) {
+	if !systemdRunning(env) {
+		return true, "", nil
+	}
 	for _, u := range units {
 		res, err := env.Runner.Run(ctx, "systemctl", "is-enabled", u)
 		if err != nil { // systemctl missing or failing: no systemd to ask

@@ -4,6 +4,8 @@
 #   bench/run.sh              # all scenarios
 #   bench/run.sh disk-full    # only the named ones
 #   KEEP=1 bench/run.sh ...   # keep containers and reports for debugging
+#   DISTRO=almalinux:9 bench/run.sh   # base image (default debian:12)
+#   AS_USER=nobody bench/run.sh       # run onduty as this user inside the container
 #
 # Each scenario is a container that breaks itself (setup.sh) and then
 # touches /tmp/onduty-ready. onduty is bind-mounted read-only and run with
@@ -12,8 +14,12 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DISTRO="${DISTRO:-debian:12}"
+TAG="$(echo "$DISTRO" | tr ':/' '--')"
 OUT="${OUT:-$ROOT/bench/out}"
-mkdir -p "$OUT"
+RUNOUT="$OUT/$TAG${AS_USER:+-$AS_USER}"
+mkdir -p "$OUT" "$RUNOUT"
+echo "==> distro $DISTRO${AS_USER:+, onduty runs as $AS_USER}"
 
 echo "==> building onduty (static) and scorer"
 ( cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$OUT/onduty" ./cmd/onduty ) \
@@ -32,17 +38,17 @@ results=()
 for s in "${scenarios[@]}"; do
   dir="$ROOT/bench/scenarios/$s"
   total=$((total + 1))
-  name="onduty-bench-$s"
-  img="onduty-bench/$s"
-  report="$OUT/$s.json"
+  name="onduty-bench-$s-$TAG"
+  img="onduty-bench/$s:$TAG"
+  report="$RUNOUT/$s.json"
   rm -f "$report"
 
   printf '==> %-16s ' "$s"
   if [ "${BUILD_FAILED:-0}" = 1 ]; then
     results+=("FAIL  $s  (onduty did not build)"); echo FAIL; continue
   fi
-  if ! docker build -q -t "$img" "$dir" >"$OUT/$s.build.log" 2>&1; then
-    results+=("FAIL  $s  (docker build failed, see $OUT/$s.build.log)"); echo FAIL; continue
+  if ! docker build -q --build-arg "BASE=$DISTRO" -t "$img" "$dir" >"$RUNOUT/$s.build.log" 2>&1; then
+    results+=("FAIL  $s  (docker build failed, see $RUNOUT/$s.build.log)"); echo FAIL; continue
   fi
 
   docker rm -f "$name" >/dev/null 2>&1
@@ -59,13 +65,13 @@ for s in "${scenarios[@]}"; do
   done
   if [ $ready = 0 ]; then
     { docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oomkilled={{.State.OOMKilled}}' "$name"
-      docker logs --tail 50 "$name"; } >"$OUT/$s.notready.log" 2>&1
-    results+=("FAIL  $s  (scenario never became ready, see $OUT/$s.notready.log)"); echo FAIL
+      docker logs --tail 50 "$name"; } >"$RUNOUT/$s.notready.log" 2>&1
+    results+=("FAIL  $s  (scenario never became ready, see $RUNOUT/$s.notready.log)"); echo FAIL
     [ "${KEEP:-0}" = 1 ] || docker rm -f "$name" >/dev/null 2>&1
     continue
   fi
 
-  docker exec "$name" onduty diagnose --no-llm --format json >"$report" 2>"$OUT/$s.stderr"
+  docker exec ${AS_USER:+-u "$AS_USER"} "$name" onduty diagnose --no-llm --format json >"$report" 2>"$RUNOUT/$s.stderr"
   if verdict=$("$OUT/score" "$dir/expected.yaml" "$report" 2>&1); then
     pass=$((pass + 1)); results+=("PASS  $s  $verdict"); echo PASS
   else

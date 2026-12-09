@@ -177,11 +177,22 @@ func TestServicesNginxDown(t *testing.T) {
 }
 
 func TestServicesDisabledUnitNotExpected(t *testing.T) {
-	env := testEnv(t, map[string]string{"/usr/sbin/nginx": "ELF", "/proc/1/comm": "sshd\n"},
+	env := testEnv(t, map[string]string{"/usr/sbin/nginx": "ELF", "/proc/1/comm": "systemd\n"},
 		fakeRunner{"systemctl is-enabled nginx.service": {Stdout: "disabled\n", ExitCode: 1}})
 	f := collectServices(context.Background(), env)
 	if f.Records[0].Fields["expected_running"] != false {
 		t.Fatal("a disabled unit should not be expected to run")
+	}
+}
+
+func TestServicesIgnoreUnitFilesWithoutSystemd(t *testing.T) {
+	// RHEL containers ship systemctl, which reads unit files offline and says
+	// "disabled", but systemd is not the init, so it manages nothing.
+	env := testEnv(t, map[string]string{"/usr/sbin/nginx": "ELF", "/proc/1/comm": "sh\n"},
+		fakeRunner{"systemctl is-enabled nginx.service": {Stdout: "disabled\n", ExitCode: 1}})
+	f := collectServices(context.Background(), env)
+	if f.Records[0].Fields["expected_running"] != true {
+		t.Fatal("without systemd as init, an installed service is expected to run")
 	}
 }
 

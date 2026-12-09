@@ -23,18 +23,24 @@ Debian GNU/Linux 12 · kernel 6.1.0 · up 3d4h · 2 CPUs
 
 ## Benchmark
 
-Each scenario in `bench/scenarios/` is a container that breaks itself; onduty
-runs inside it and must name the root cause.
+Each scenario in `bench/scenarios/` is a container that breaks itself (or, for
+`healthy`, doesn't); onduty runs inside it with `--no-llm` and must name every
+root cause and nothing else (`exact: true`: an extra finding is a failure).
 
-| scenario | result |
-|---|---|
-| disk-full | ✅ |
-| oom-kill | ✅ |
-| nginx-crashed | ✅ |
-| runaway-cpu | ✅ |
-| ssl-expiring | ✅ |
+| scenario | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
+|---|---|---|---|---|
+| disk-full-cert-expiring | ✅ | ✅ | ✅ | ✅ |
+| disk-full | ✅ | ✅ | ✅ | ✅ |
+| healthy | ✅ | ✅ | ✅ | ✅ |
+| nginx-crashed | ✅ | ✅ | ✅ | ✅ |
+| oom-kill | ✅ | ✅ | ✅ | ✅ |
+| oom-took-nginx | ✅ | ✅ | ✅ | ✅ |
+| runaway-cpu | ✅ | ✅ | ✅ | ✅ |
+| ssl-expiring | ✅ | ✅ | ✅ | ✅ |
+| **score** | **8/8** | **8/8** | **8/8** | **8/8** |
 
-**Score: 5/5** (`bench/run.sh`, needs Docker)
+`bench/run.sh` runs one distro (`DISTRO=almalinux:9`), `bench/matrix.sh` all of
+them. Needs Docker.
 
 ## Usage
 
