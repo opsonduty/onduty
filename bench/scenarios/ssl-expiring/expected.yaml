@@ -1,3 +1,4 @@
 # The certificate for shop.example.test expires in 3 days.
 finding: ssl-expiring
 keywords: ["shop.example.test"]
+exact: true

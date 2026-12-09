@@ -1,3 +1,4 @@
 # The /data filesystem is 100% full.
 finding: disk-full
 keywords: ["/data"]
+exact: true

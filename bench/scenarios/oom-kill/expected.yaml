@@ -1,3 +1,4 @@
 # A process was killed by the OOM killer because of its 64 MiB memory limit.
 finding: oom-kill
 keywords: ["memory limit"]
+exact: true

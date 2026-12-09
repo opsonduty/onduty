@@ -1,0 +1,3 @@
+# A healthy web server with normal log noise: no findings allowed.
+expect: []
+exact: true

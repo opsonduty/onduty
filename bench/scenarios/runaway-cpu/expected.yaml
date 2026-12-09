@@ -1,3 +1,4 @@
 # One process (report-worker) is burning a full CPU.
 finding: runaway-cpu
 keywords: ["report-worker"]
+exact: true
