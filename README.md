@@ -1,0 +1,92 @@
+# onduty
+
+**A senior sysadmin on call for every Linux box.**
+
+onduty diagnoses a plain Linux server (VPS, cloud VM, bare metal, cPanel/Plesk
+host) with nothing installed: one static binary, no agents, no database, no
+observability stack. It collects facts read-only, runs deterministic playbooks,
+and reports what is wrong with evidence for every claim. An LLM can optionally
+explain and connect the findings; it never sees unmasked secrets.
+
+```
+$ onduty diagnose --no-llm
+onduty  web1
+Debian GNU/Linux 12 · kernel 6.1.0 · up 3d4h · 2 CPUs
+
+1 problem found: 1 critical, 0 warning, 0 info.
+
+1. CRITICAL Service installed but not running
+   nginx is installed (/usr/sbin/nginx) but not running. Last error:
+   [emerg] unknown directive "locaton" in /etc/nginx/conf.d/shop.conf:4
+   ...
+```
+
+## Benchmark
+
+Each scenario in `bench/scenarios/` is a container that breaks itself; onduty
+runs inside it and must name the root cause.
+
+| scenario | result |
+|---|---|
+| disk-full | ✅ |
+| oom-kill | ✅ |
+| nginx-crashed | ✅ |
+| runaway-cpu | ✅ |
+| ssl-expiring | ✅ |
+
+**Score: 5/5** (`bench/run.sh`, needs Docker)
+
+## Usage
+
+```sh
+make build                                 # bin/onduty, static, CGO_ENABLED=0
+bin/onduty diagnose --no-llm               # playbooks only, nothing leaves the box
+bin/onduty diagnose -f markdown -o report.md
+ANTHROPIC_API_KEY=... bin/onduty diagnose  # adds an evidence-cited summary
+```
+
+Formats: `terminal` (default), `markdown`, `json`.
+
+Config: `~/.config/onduty/config.yaml` (all optional)
+
+```yaml
+llm:
+  provider: anthropic
+  model: claude-opus-5-5
+  max_tokens: 16000
+mask:
+  ips: true      # secrets are always masked; IPs and emails are optional
+  emails: true
+```
+
+Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
+`ONDUTY_MASK_IPS`, `ONDUTY_MASK_EMAILS`. The API key is read only from
+`ANTHROPIC_API_KEY`, never from the config file.
+
+## Trust model
+
+- **Read-only.** Every command goes through an exact-argv allow-list
+  (`internal/collect/runner.go`) and runs without a shell, from fixed system
+  paths, with a clean environment. File reads are allow-listed by path, checked
+  again after symlinks are resolved, and secrets such as `/etc/shadow`,
+  `/proc/*/environ` and private keys are deny-listed. A test fails the build if
+  any other package imports `os/exec`.
+- **Facts first.** Playbooks (`playbooks/*.yaml`) find the problems. Every
+  finding carries numbered evidence (command or file plus an excerpt).
+- **Masked.** Before anything goes to an LLM: tokens, keys, passwords, URL
+  credentials, the hostname and (optionally) IPs and emails are replaced with
+  stable placeholders.
+- **Optional LLM.** Without a key, or with `--no-llm`, the report is complete.
+
+## Playbooks
+
+disk-full · oom-kill · runaway-cpu · high-load · service-down (nginx, apache,
+mysql) · ssl-expiring · systemd-failed
+
+## Development
+
+```sh
+make test    # gofmt check, go vet, go test ./...
+make bench   # benchmark scenarios
+bin/onduty facts   # hidden: dump raw collected facts as JSON
+```
