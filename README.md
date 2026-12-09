@@ -52,8 +52,9 @@ Config: `~/.config/onduty/config.yaml` (all optional)
 ```yaml
 llm:
   provider: anthropic
-  model: claude-opus-5-5
+  model: claude-sonnet-5-5   # or pass --model
   max_tokens: 16000
+  base_url: https://api.anthropic.com   # or ANTHROPIC_BASE_URL (gateways/proxies)
 mask:
   ips: true      # secrets are always masked; IPs and emails are optional
   emails: true

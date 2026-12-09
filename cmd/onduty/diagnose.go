@@ -17,6 +17,7 @@ import (
 
 type diagnoseOpts struct {
 	noLLM  bool
+	model  string
 	format string
 	output string
 }
@@ -35,10 +36,14 @@ func newDiagnoseCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if o.model != "" { // flag beats config file and ONDUTY_LLM_MODEL
+				cfg.LLM.Model = o.model
+			}
 			return runDiagnose(cmd, cfg, o)
 		},
 	}
 	cmd.Flags().BoolVar(&o.noLLM, "no-llm", false, "do not call an LLM; report from playbooks only")
+	cmd.Flags().StringVar(&o.model, "model", "", "LLM model to use (default from config, else claude-sonnet-5-5)")
 	cmd.Flags().StringVarP(&o.format, "format", "f", "terminal", "output format: terminal, markdown, json")
 	cmd.Flags().StringVarP(&o.output, "output", "o", "", "write the report to this file instead of stdout")
 	return cmd

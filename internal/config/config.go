@@ -25,7 +25,8 @@ type LLM struct {
 	Provider  string `yaml:"provider"` // anthropic (default); openai and ollama later
 	Model     string `yaml:"model"`
 	MaxTokens int    `yaml:"max_tokens"`
-	APIKey    string `yaml:"-"` // env only: ANTHROPIC_API_KEY
+	APIKey    string `yaml:"-"`        // env only: ANTHROPIC_API_KEY
+	BaseURL   string `yaml:"base_url"` // or ANTHROPIC_BASE_URL; default https://api.anthropic.com
 }
 
 // Mask controls which kinds of data are masked before anything is sent to an LLM.
@@ -38,7 +39,7 @@ type Mask struct {
 // Default returns the built-in configuration.
 func Default() Config {
 	return Config{
-		LLM:  LLM{Provider: "anthropic", Model: "claude-opus-5-5", MaxTokens: 16000},
+		LLM:  LLM{Provider: "anthropic", Model: "claude-sonnet-5-5", MaxTokens: 16000},
 		Mask: Mask{IPs: true, Emails: true},
 	}
 }
@@ -93,4 +94,7 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 		cfg.Mask.Emails = v
 	}
 	cfg.LLM.APIKey = getenv("ANTHROPIC_API_KEY")
+	if v := getenv("ANTHROPIC_BASE_URL"); v != "" {
+		cfg.LLM.BaseURL = v
+	}
 }

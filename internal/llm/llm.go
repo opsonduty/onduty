@@ -40,7 +40,11 @@ func New(cfg config.LLM) (Provider, error) {
 		if cfg.APIKey == "" {
 			return nil, fmt.Errorf("%w: set ANTHROPIC_API_KEY (or run with --no-llm)", ErrNoCredentials)
 		}
-		return NewAnthropic(cfg.APIKey, cfg.Model, cfg.MaxTokens), nil
+		a := NewAnthropic(cfg.APIKey, cfg.Model, cfg.MaxTokens)
+		if cfg.BaseURL != "" {
+			a.BaseURL = strings.TrimRight(cfg.BaseURL, "/") + "/v1/messages"
+		}
+		return a, nil
 	case "openai", "ollama":
 		return nil, fmt.Errorf("llm provider %q is planned but not implemented yet", cfg.Provider)
 	}

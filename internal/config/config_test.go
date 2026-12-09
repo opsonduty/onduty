@@ -12,7 +12,7 @@ func TestLoadMissingDefaultIsFine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.LLM.Provider != "anthropic" || !cfg.Mask.IPs {
+	if cfg.LLM.Provider != "anthropic" || cfg.LLM.Model != "claude-sonnet-5-5" || !cfg.Mask.IPs {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 }
