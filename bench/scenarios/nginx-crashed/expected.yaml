@@ -1,0 +1,3 @@
+# nginx is installed but not running: config error (unknown directive "locaton").
+finding: nginx-down
+keywords: ["locaton", "unknown directive"]
