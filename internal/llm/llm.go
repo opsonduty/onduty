@@ -19,8 +19,15 @@ import (
 type Provider interface {
 	Name() string
 	Model() string
-	// Complete sends one system + user prompt and returns the text answer.
-	Complete(ctx context.Context, system, user string) (string, error)
+	// Complete sends one system + user prompt and returns the answer.
+	Complete(ctx context.Context, system, user string) (Completion, error)
+}
+
+// Completion is a provider's answer.
+type Completion struct {
+	Text  string
+	Model string // the model that actually answered (may be a fallback)
+	Note  string // e.g. "answered by fallback model"
 }
 
 // ErrNoCredentials means the provider is configured but has no API key.
@@ -140,13 +147,17 @@ func UnknownCitations(text string, r *report.Report) []string {
 // Summarize builds the masked prompt, calls p, and checks the citations.
 func Summarize(ctx context.Context, p Provider, r *report.Report, opts config.Mask) (*report.Summary, string, error) {
 	pr := BuildPrompt(r, opts)
-	text, err := p.Complete(ctx, pr.System, pr.User)
+	c, err := p.Complete(ctx, pr.System, pr.User)
 	if err != nil {
 		return nil, "", err
 	}
+	text := c.Text
 	note := "Masked before sending: " + pr.MaskReport + "."
+	if c.Note != "" {
+		note += " " + c.Note
+	}
 	if bad := UnknownCitations(text, r); len(bad) > 0 {
 		note += fmt.Sprintf(" Warning: the summary cites evidence that does not exist (%s); trust the findings, not those sentences.", strings.Join(bad, ", "))
 	}
-	return &report.Summary{Provider: p.Name(), Model: p.Model(), Text: strings.TrimSpace(text)}, note, nil
+	return &report.Summary{Provider: p.Name(), Model: c.Model, Text: strings.TrimSpace(text)}, note, nil
 }

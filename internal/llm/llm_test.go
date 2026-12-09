@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
-
 	"github.com/rmmartins/onduty/internal/collect"
 	"github.com/rmmartins/onduty/internal/config"
 	"github.com/rmmartins/onduty/internal/playbook"
@@ -57,84 +55,142 @@ func TestUnknownCitations(t *testing.T) {
 	}
 }
 
-// fakeAPI records the request and replies with body.
-func fakeAPI(t *testing.T, status int, body string, got *map[string]any, hdr *http.Header) *httptest.Server {
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		if got != nil {
-			_ = json.Unmarshal(b, got)
-		}
-		if hdr != nil {
-			*hdr = r.Header.Clone()
-		}
-		w.Header().Set("content-type", "application/json")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body)
-	}))
+// fakeAPI answers each call with the next (status, body) and records requests.
+type fakeAPI struct {
+	srv     *httptest.Server
+	replies []reply
+	reqs    []map[string]any
+	hdrs    []http.Header
 }
 
-const okBody = `{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5",
+type reply struct {
+	status int
+	body   string
+	header map[string]string
+}
+
+func newFake(t *testing.T, replies ...reply) *fakeAPI {
+	f := &fakeAPI{replies: replies}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		f.reqs = append(f.reqs, m)
+		f.hdrs = append(f.hdrs, r.Header.Clone())
+		rp := f.replies[min(len(f.reqs)-1, len(f.replies)-1)]
+		for k, v := range rp.header {
+			w.Header().Set(k, v)
+		}
+		w.Header().Set("content-type", "application/json")
+		w.WriteHeader(rp.status)
+		_, _ = io.WriteString(w, rp.body)
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeAPI) provider(model string) (*Anthropic, *[]time.Duration) {
+	p := NewAnthropic("sk-test-key", model, 0)
+	p.BaseURL = f.srv.URL
+	var slept []time.Duration
+	p.Sleep = func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
+	return p, &slept
+}
+
+func okBody(model string) string {
+	return `{"id":"msg_1","type":"message","role":"assistant","model":"` + model + `",
  "content":[{"type":"thinking","thinking":"","signature":"x"},{"type":"text","text":"mysql is down because of bad credentials [E1]."}],
  "stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`
+}
+
+const refusalBody = `{"id":"m","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],
+  "stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":"x"},"usage":{"input_tokens":1,"output_tokens":0}}`
 
 func TestAnthropicRequestAndResponse(t *testing.T) {
-	var req map[string]any
-	var hdr http.Header
-	srv := fakeAPI(t, 200, okBody, &req, &hdr)
-	defer srv.Close()
-	p := NewAnthropic("sk-test-key", "", 0, option.WithBaseURL(srv.URL), option.WithMaxRetries(0))
-
-	r := sampleReport()
-	sum, note, err := Summarize(context.Background(), p, r, config.Mask{IPs: true, Emails: true})
+	f := newFake(t, reply{200, okBody("claude-sonnet-5-5"), nil})
+	p, _ := f.provider("")
+	sum, note, err := Summarize(context.Background(), p, sampleReport(), config.Mask{IPs: true, Emails: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.Text != "mysql is down because of bad credentials [E1]." || sum.Model != "claude-opus-5-5" {
+	if sum.Text != "mysql is down because of bad credentials [E1]." || sum.Model != "claude-sonnet-5-5" {
 		t.Fatalf("summary: %+v", sum)
 	}
 	if !strings.Contains(note, "Masked before sending") || strings.Contains(note, "Warning") {
 		t.Errorf("note: %s", note)
 	}
-	if hdr.Get("Authorization") != "Bearer sk-test-key" || hdr.Get("Anthropic-Version") == "" {
-		t.Errorf("headers: auth=%q version=%q", hdr.Get("Authorization"), hdr.Get("Anthropic-Version"))
+	h, req := f.hdrs[0], f.reqs[0]
+	if h.Get("X-Api-Key") != "sk-test-key" || h.Get("Anthropic-Version") != "2026-10-21" || h.Get("Content-Type") != "application/json" {
+		t.Errorf("headers: %v", h)
 	}
-	if !strings.Contains(hdr.Get("Anthropic-Beta"), "server-side-fallback-2026-07-01") {
-		t.Errorf("fallback beta header missing: %q", hdr.Get("Anthropic-Beta"))
+	if req["model"] != "claude-sonnet-5-5" || req["max_tokens"] != float64(16000) {
+		t.Errorf("request: model=%v max_tokens=%v", req["model"], req["max_tokens"])
 	}
-	if req["model"] != "claude-opus-5-5" || req["fallbacks"] != "default" || req["max_tokens"] != float64(16000) {
-		t.Errorf("request: model=%v fallbacks=%v max_tokens=%v", req["model"], req["fallbacks"], req["max_tokens"])
+	if oc, _ := req["output_config"].(map[string]any); oc["effort"] != "medium" {
+		t.Errorf("output_config = %v", req["output_config"])
 	}
-	if _, ok := req["thinking"]; ok {
-		t.Error("thinking must be left unset on Opus 5.5")
+	for _, unwanted := range []string{"thinking", "temperature", "fallbacks"} {
+		if _, ok := req[unwanted]; ok {
+			t.Errorf("request must not send %q", unwanted)
+		}
 	}
 	raw, _ := json.Marshal(req)
-	for _, leak := range []string{"Hunter2!x", "S3cr3t", "tok_abcdef123456", "10.0.4.17", "dba@acme.com"} {
+	for _, leak := range []string{"Hunter2!x", "S3cr3t", "tok_abcdef123456", "10.0.4.17", "dba@acme.com", "db-prod-7"} {
 		if strings.Contains(string(raw), leak) {
 			t.Errorf("request body leaks %q", leak)
 		}
 	}
 }
 
-func TestAnthropicRefusalAndErrors(t *testing.T) {
-	refusal := `{"id":"m","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],
-	  "stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":"x"},"usage":{"input_tokens":1,"output_tokens":0}}`
-	cases := []struct {
-		status int
-		body   string
-		want   string
-	}{
-		{200, refusal, "declined"},
-		{401, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`, "invalid API key"},
-		{429, `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, "rate limited"},
+func TestRefusalFallsBackOnce(t *testing.T) {
+	f := newFake(t, reply{200, refusalBody, nil}, reply{200, okBody("claude-sonnet-5"), nil})
+	p, _ := f.provider("claude-sonnet-5-5")
+	c, err := p.Complete(context.Background(), "s", "u")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range cases {
-		srv := fakeAPI(t, tc.status, tc.body, nil, nil)
-		p := NewAnthropic("k", "", 0, option.WithBaseURL(srv.URL), option.WithMaxRetries(0))
-		_, err := p.Complete(context.Background(), "s", "u")
-		srv.Close()
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("status %d: err = %v, want %q", tc.status, err, tc.want)
-		}
+	if len(f.reqs) != 2 || f.reqs[1]["model"] != "claude-sonnet-5" {
+		t.Fatalf("expected one fallback call to claude-sonnet-5, got %v", f.reqs)
+	}
+	if c.Model != "claude-sonnet-5" || !strings.Contains(c.Note, "declined (cyber); answered by fallback claude-sonnet-5") {
+		t.Errorf("completion: %+v", c)
+	}
+}
+
+func TestRefusalTwiceIsAnError(t *testing.T) {
+	f := newFake(t, reply{200, refusalBody, nil})
+	p, _ := f.provider("claude-sonnet-5-5")
+	_, err := p.Complete(context.Background(), "s", "u")
+	if err == nil || !strings.Contains(err.Error(), "both declined") || len(f.reqs) != 2 {
+		t.Fatalf("err=%v calls=%d", err, len(f.reqs))
+	}
+}
+
+func TestRetries(t *testing.T) {
+	overloaded := reply{529, `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`, map[string]string{"retry-after": "3"}}
+	f := newFake(t, overloaded, reply{200, okBody("claude-sonnet-5-5"), nil})
+	p, slept := f.provider("")
+	if _, err := p.Complete(context.Background(), "s", "u"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.reqs) != 2 || len(*slept) != 1 || (*slept)[0] != 3*time.Second {
+		t.Fatalf("calls=%d slept=%v (want one retry after retry-after=3s)", len(f.reqs), *slept)
+	}
+
+	// Persistent 429: 1 call + MaxRetries retries, then a clear error.
+	f = newFake(t, reply{429, `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, nil})
+	p, _ = f.provider("")
+	_, err := p.Complete(context.Background(), "s", "u")
+	if err == nil || !strings.Contains(err.Error(), "rate limited") || len(f.reqs) != 3 {
+		t.Fatalf("err=%v calls=%d", err, len(f.reqs))
+	}
+
+	// 401 is never retried.
+	f = newFake(t, reply{401, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`, nil})
+	p, _ = f.provider("")
+	_, err = p.Complete(context.Background(), "s", "u")
+	if err == nil || !strings.Contains(err.Error(), "invalid API key") || len(f.reqs) != 1 {
+		t.Fatalf("err=%v calls=%d", err, len(f.reqs))
 	}
 }
 
