@@ -110,10 +110,10 @@ func TestPlaybooks(t *testing.T) {
 		{"disk-full", facts("filesystems", map[string]any{"mount": "/", "use_pct": 12, "inode_pct": 98}), true, Warning, []string{"inodes 98% used"}},
 		{"disk-full", facts("filesystems", map[string]any{"mount": "/", "use_pct": 94, "inode_pct": 3}), false, "", nil},
 
-		{"oom-kill", facts("oom_kills", map[string]any{"source": "kernel", "process": "java", "pid": "4300", "count": 2, "cgroup": "", "unit": "", "memory_limit": ""}),
-			true, Critical, []string{"killed java (last pid 4300), 2 time(s)"}},
-		{"oom-kill", facts("oom_kills", map[string]any{"source": "cgroup", "process": "", "count": uint64(1), "cgroup": "/", "unit": "", "memory_limit": "64M"}),
-			true, Critical, []string{"in cgroup /, memory limit 64M", "under its 64M limit"}},
+		{"oom-kill", facts("oom_kills", map[string]any{"source": "kernel", "process": "java", "pid": "4300", "count": 2, "cgroup": "", "unit": "", "memory_limit": "", "cgroup_limit": false}),
+			true, Critical, []string{"killed java (last pid 4300), 2 time(s)", "the machine had available"}},
+		{"oom-kill", facts("oom_kills", map[string]any{"source": "cgroup", "process": "", "count": uint64(1), "cgroup": "/", "unit": "", "memory_limit": "64M", "cgroup_limit": true}),
+			true, Critical, []string{"in cgroup /, memory limit 64M", "its cgroup memory limit (64M)"}},
 		{"oom-kill", facts("oom_kills"), false, "", nil},
 
 		{"runaway-cpu", facts("processes", map[string]any{"pid": 77, "comm": "report-worker", "user": "root", "cpu_pct": 99.6, "age_h": "5m", "cmdline": "/bin/sh /usr/local/bin/report-worker"}),

@@ -94,6 +94,7 @@ func collectOOMKills(ctx context.Context, env *Env) *Fact {
 			f.add(map[string]any{
 				"source": "kernel", "process": p, "pid": last.pid, "count": len(evs),
 				"cgroup": "", "unit": "", "memory_limit": "", "line": last.line,
+				"cgroup_limit": strings.Contains(strings.ToLower(last.line), "memory cgroup out of memory"),
 			}, Evidence{Source: res.Cmd + "  | grep 'Killed process'", Excerpt: strings.Join(lines, "\n")})
 		}
 	}
@@ -177,6 +178,7 @@ func walkCgroupOOM(env *Env, f *Fact) (int, error) {
 		f.add(map[string]any{
 			"source": "cgroup", "process": "", "pid": "", "count": h.kills,
 			"cgroup": h.cg, "unit": unit, "memory_limit": limitH, "line": "",
+			"cgroup_limit": limitH != "unlimited",
 		}, ev)
 	}
 	return read, nil

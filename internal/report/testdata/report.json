@@ -1,0 +1,58 @@
+{
+  "tool": "onduty",
+  "version": "v-test",
+  "generated_at": "2026-12-09T20:00:00Z",
+  "host": {
+    "hostname": "web1",
+    "os": "Debian GNU/Linux 12",
+    "kernel": "6.1.0",
+    "uptime": "3d4h",
+    "cpus": 2
+  },
+  "findings": [
+    {
+      "id": "disk-full",
+      "title": "Filesystem full or almost full",
+      "severity": "critical",
+      "summary": "/data (tmpfs on tmpfs) is 100% full: 0B free of 32M, inodes 1% used",
+      "root_cause": "Something is writing to /data faster than it is cleaned up.",
+      "next_steps": [
+        "Find what grew: sudo du -xh --max-depth=2 /data"
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "source": "statfs(/data)",
+          "excerpt": "Filesystem  Type  Size  Used  Avail  Use%\ntmpfs  tmpfs  32M  32M  0B  100%"
+        }
+      ]
+    },
+    {
+      "id": "ssl-expiring",
+      "title": "TLS certificate expiring or expired",
+      "severity": "warning",
+      "summary": "Certificate for shop.example.test expires in 10 days",
+      "root_cause": "",
+      "next_steps": null,
+      "evidence": [
+        {
+          "id": "E2",
+          "source": "/etc/ssl/shop/fullchain.pem",
+          "excerpt": "notAfter=..."
+        }
+      ]
+    }
+  ],
+  "playbooks_run": 7,
+  "collectors": [
+    {
+      "name": "host",
+      "status": "ok"
+    },
+    {
+      "name": "systemd_failed",
+      "status": "unavailable",
+      "note": "systemctl not installed (no systemd)"
+    }
+  ]
+}

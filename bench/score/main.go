@@ -2,7 +2,7 @@
 //
 // A scenario is "found" when the report contains a finding whose id equals
 // expected.finding and whose content mentions at least one of the keywords
-// (case-insensitive). Exit status: 0 found, 1 not found, 2 usage/parse error.
+// (case-insensitive) outside its id. Exit status: 0 found, 1 not found, 2 usage/parse error.
 package main
 
 import (
@@ -68,6 +68,7 @@ func score(expPath, reportPath string) (bool, string, error) {
 		if id != exp.Finding {
 			continue
 		}
+		delete(f, "id") // keywords must match content, not the finding id
 		raw, _ := json.Marshal(f)
 		text := strings.ToLower(string(raw))
 		if len(exp.Keywords) == 0 {
