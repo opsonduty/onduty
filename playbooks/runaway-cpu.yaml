@@ -1,0 +1,18 @@
+id: runaway-cpu
+title: Process burning a full CPU
+severity: warning
+fact: processes
+when:
+  - cpu_pct >= 80
+order_by: -cpu_pct
+finding: >-
+  {{.comm}} (pid {{.pid}}, user {{.user}}) is using {{.cpu_pct}}% CPU and has been running for
+  {{.age_h}}: {{.cmdline}}
+root_cause: >-
+  A single process is pinned on a CPU. Usually this is a busy loop or bug, a stuck job or retry
+  loop, or heavy work that is legitimate but badly timed (backup, compression, build). Check
+  whether {{.comm}} is expected to be this busy.
+next_steps:
+  - "Watch it for a minute: top -p {{.pid}}"
+  - "See what it is doing: sudo strace -c -p {{.pid}} (Ctrl-C after a few seconds) or sudo cat /proc/{{.pid}}/stack"
+  - "If it is a stuck job and safe to stop, stop it through its service manager (systemctl stop ...) rather than kill -9"

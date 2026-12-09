@@ -1,0 +1,19 @@
+id: oom-kill
+title: Process killed by the OOM killer
+severity: critical
+fact: oom_kills
+when:
+  - count > 0
+order_by: -count
+finding: >-
+  {{if .process}}The kernel OOM killer (out of memory) killed {{.process}} (last pid {{.pid}}), {{.count}} time(s) this boot
+  {{- else}}The OOM killer (out of memory) fired {{.count}} time(s) in cgroup {{.cgroup}}{{if .unit}} ({{.unit}}){{end}}, memory limit {{.memory_limit}}{{end}}
+root_cause: >-
+  {{if .process}}{{.process}}{{else}}A process in cgroup {{.cgroup}}{{end}} needed more memory than was
+  available{{if .memory_limit}} under its {{.memory_limit}} limit{{end}}, so the kernel killed it. Either the
+  workload grew (memory leak, traffic spike, oversized cache/heap/worker count) or the RAM or limit
+  is too small for it.
+next_steps:
+  - "See what is using memory now: ps aux --sort=-rss | head -15"
+  - "Read the full OOM report (it lists every process's memory at the time): journalctl -k -b | grep -B40 'Killed process'"
+  - "Check the killed service's memory settings (heap size, workers, MemoryMax=) before adding RAM or raising limits"

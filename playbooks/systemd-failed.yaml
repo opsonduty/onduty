@@ -1,0 +1,15 @@
+id: systemd-failed
+title: Failed systemd unit
+severity: warning
+fact: systemd_failed
+when:
+  - active == failed
+finding: >-
+  {{.unit}} ({{.description}}) is in failed state{{if .last_log}}. Last log line: {{.last_log}}{{end}}
+root_cause: >-
+  {{.unit}} exited with an error or was killed and systemd gave up on it. The unit journal in the
+  evidence shows the last thing it logged.
+next_steps:
+  - "Status and recent log: systemctl status {{.unit}} --no-pager"
+  - "More context: journalctl -u {{.unit}} -b -n 100 --no-pager"
+  - "After fixing, start it (and clear the failed state): sudo systemctl restart {{.unit}}"

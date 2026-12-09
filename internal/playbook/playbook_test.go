@@ -1,0 +1,209 @@
+package playbook
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/rmmartins/onduty/internal/collect"
+	"github.com/rmmartins/onduty/playbooks"
+)
+
+func TestCond(t *testing.T) {
+	rec := map[string]any{"use_pct": 97, "big": uint64(1 << 40), "ratio": 2.5, "running": false, "name": "Nginx", "state": "failed"}
+	cases := []struct {
+		c    string
+		want bool
+	}{
+		{"use_pct >= 95", true}, {"use_pct > 97", false}, {"use_pct == 97", true}, {"use_pct != 97", false},
+		{"use_pct < 100", true}, {"use_pct <= 96", false},
+		{"big > 1000", true}, {"ratio >= 2", true},
+		{"running == false", true}, {"running != false", false}, {"running == true", false},
+		{"name == Nginx", true}, {`name == "Nginx"`, true}, {"name contains nGiN", true}, {"state == failed", true},
+		{"missing == 1", false}, {"missing != 1", false},
+		{"name > 3", false}, // type mismatch never matches
+	}
+	for _, tc := range cases {
+		c, err := parseCond(tc.c)
+		if err != nil {
+			t.Fatalf("parseCond(%q): %v", tc.c, err)
+		}
+		if got := c.eval(rec); got != tc.want {
+			t.Errorf("%q = %v, want %v", tc.c, got, tc.want)
+		}
+	}
+	for _, bad := range []string{"", "use_pct", "use_pct >> 3", "Use_pct > 3", "x > abc", "x contains 3", `x == "unterminated`} {
+		if _, err := parseCond(bad); err == nil {
+			t.Errorf("parseCond(%q) should fail", bad)
+		}
+	}
+}
+
+func TestBuiltinPlaybooksLoad(t *testing.T) {
+	pbs, err := Load(playbooks.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, pb := range pbs {
+		ids[pb.ID] = true
+	}
+	for _, want := range []string{"disk-full", "oom-kill", "runaway-cpu", "high-load", "service-down", "ssl-expiring", "systemd-failed"} {
+		if !ids[want] {
+			t.Errorf("missing built-in playbook %s", want)
+		}
+	}
+}
+
+func TestLoadRejectsInvalid(t *testing.T) {
+	cases := map[string]string{
+		"nofact.yaml":  "id: nofact\ntitle: t\nseverity: info\nwhen: [a == 1]\nfinding: x\n",
+		"nocond.yaml":  "id: nocond\ntitle: t\nseverity: info\nfact: f\nfinding: x\n",
+		"badsev.yaml":  "id: badsev\ntitle: t\nseverity: urgent\nfact: f\nwhen: [a == 1]\nfinding: x\n",
+		"badtmpl.yaml": "id: badtmpl\ntitle: t\nseverity: info\nfact: f\nwhen: [a == 1]\nfinding: '{{.a'\n",
+		"typo.yaml":    "id: typo\ntitle: t\nseverity: info\nfact: f\nwen: [a == 1]\nwhen: [a == 1]\nfinding: x\n",
+		"other.yaml":   "id: mismatch\ntitle: t\nseverity: info\nfact: f\nwhen: [a == 1]\nfinding: x\n",
+	}
+	for name, body := range cases {
+		if _, err := Load(fstest.MapFS{name: {Data: []byte(body)}}); err == nil {
+			t.Errorf("%s: expected a validation error", name)
+		}
+	}
+}
+
+func builtin(t *testing.T, id string) *Playbook {
+	t.Helper()
+	pbs, err := Load(playbooks.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pb := range pbs {
+		if pb.ID == id {
+			return pb
+		}
+	}
+	t.Fatalf("no playbook %s", id)
+	return nil
+}
+
+func facts(name string, recs ...map[string]any) collect.Facts {
+	f := &collect.Fact{Name: name, Status: collect.StatusOK}
+	for i, r := range recs {
+		f.Records = append(f.Records, collect.Record{Fields: r, Evidence: []collect.Evidence{{Source: name, Excerpt: string(rune('A' + i))}}})
+	}
+	return collect.Facts{name: f}
+}
+
+func TestPlaybooks(t *testing.T) {
+	cases := []struct {
+		id       string
+		facts    collect.Facts
+		fire     bool
+		severity Severity
+		contains []string
+	}{
+		{"disk-full", facts("filesystems",
+			map[string]any{"mount": "/", "use_pct": 40, "inode_pct": 3},
+			map[string]any{"mount": "/var", "fstype": "ext4", "source": "/dev/sdb1", "use_pct": 96, "inode_pct": 10, "avail_h": "1.1G", "size_h": "30G"},
+			map[string]any{"mount": "/data", "fstype": "tmpfs", "source": "tmpfs", "use_pct": 100, "inode_pct": 1, "avail_h": "0B", "size_h": "32M"},
+		), true, Critical, []string{"/data (tmpfs on tmpfs) is 100% full", "du -xh --max-depth=2 /data"}},
+		{"disk-full", facts("filesystems", map[string]any{"mount": "/", "use_pct": 12, "inode_pct": 98}), true, Warning, []string{"inodes 98% used"}},
+		{"disk-full", facts("filesystems", map[string]any{"mount": "/", "use_pct": 94, "inode_pct": 3}), false, "", nil},
+
+		{"oom-kill", facts("oom_kills", map[string]any{"source": "kernel", "process": "java", "pid": "4300", "count": 2, "cgroup": "", "unit": "", "memory_limit": ""}),
+			true, Critical, []string{"killed java (last pid 4300), 2 time(s)"}},
+		{"oom-kill", facts("oom_kills", map[string]any{"source": "cgroup", "process": "", "count": uint64(1), "cgroup": "/", "unit": "", "memory_limit": "64M"}),
+			true, Critical, []string{"in cgroup /, memory limit 64M", "under its 64M limit"}},
+		{"oom-kill", facts("oom_kills"), false, "", nil},
+
+		{"runaway-cpu", facts("processes", map[string]any{"pid": 77, "comm": "report-worker", "user": "root", "cpu_pct": 99.6, "age_h": "5m", "cmdline": "/bin/sh /usr/local/bin/report-worker"}),
+			true, Warning, []string{"report-worker (pid 77, user root) is using 99.6% CPU", "top -p 77"}},
+		{"runaway-cpu", facts("processes", map[string]any{"pid": 1, "comm": "x", "cpu_pct": 30.0}), false, "", nil},
+
+		{"high-load", facts("load", map[string]any{"load1": 9.5, "load5": 8.0, "load15": 4.0, "ncpu": 2, "load1_per_cpu": 4.8}), true, Critical, []string{"9.5 (1m)"}},
+		{"high-load", facts("load", map[string]any{"load1": 1.0, "ncpu": 2, "load1_per_cpu": 0.5}), false, "", nil},
+
+		{"service-down", facts("services", map[string]any{"name": "nginx", "binary": "/usr/sbin/nginx", "running": false, "expected_running": true, "unit": "",
+			"last_error": `[emerg] 8#8: unknown directive "locaton" in /etc/nginx/conf.d/shop.conf:4`}),
+			true, Critical, []string{`unknown directive "locaton"`, "sudo nginx -t"}},
+		{"service-down", facts("services", map[string]any{"name": "mysql", "binary": "/usr/sbin/mysqld", "running": false, "expected_running": true, "unit": "mysql.service", "last_error": ""}),
+			true, Critical, []string{"logged no error", "journalctl -u mysql.service"}},
+		{"service-down", facts("services", map[string]any{"name": "nginx", "running": false, "expected_running": false}), false, "", nil},
+		{"service-down", facts("services", map[string]any{"name": "nginx", "running": true, "expected_running": true}), false, "", nil},
+
+		{"ssl-expiring", facts("certs", map[string]any{"names": "shop.example.test", "days_left": 2, "expired": false, "not_after_date": "2026-12-12",
+			"path": "/etc/ssl/shop/fullchain.pem", "self_signed": true, "referenced_by": "/etc/nginx/conf.d/shop.conf"}),
+			true, Critical, []string{"shop.example.test expires in 2 days (2026-12-12)", "self-signed"}},
+		{"ssl-expiring", facts("certs", map[string]any{"names": "a.test", "days_left": -3, "expired": true, "not_after_date": "2026-12-06", "path": "/x"}),
+			true, Critical, []string{"EXPIRED on 2026-12-06"}},
+		{"ssl-expiring", facts("certs", map[string]any{"names": "a.test", "days_left": 10, "expired": false, "path": "/x"}), true, Warning, nil},
+		{"ssl-expiring", facts("certs", map[string]any{"names": "a.test", "days_left": 80}), false, "", nil},
+
+		{"systemd-failed", facts("systemd_failed", map[string]any{"unit": "backup.service", "description": "Nightly backup", "active": "failed", "last_log": "exit-code"}),
+			true, Warning, []string{"backup.service (Nightly backup) is in failed state"}},
+	}
+	for i, tc := range cases {
+		f := builtin(t, tc.id).Evaluate(tc.facts)
+		if (f != nil) != tc.fire {
+			t.Errorf("case %d %s: fired=%v, want %v", i, tc.id, f != nil, tc.fire)
+			continue
+		}
+		if f == nil {
+			continue
+		}
+		if f.Severity != tc.severity {
+			t.Errorf("case %d %s: severity %s, want %s", i, tc.id, f.Severity, tc.severity)
+		}
+		all := f.Summary + "\n" + f.RootCause + "\n" + strings.Join(f.NextSteps, "\n")
+		if strings.Contains(all, "<no value>") || strings.Contains(all, "template error") {
+			t.Errorf("case %d %s: rendering problem: %s", i, tc.id, all)
+		}
+		for _, want := range tc.contains {
+			if !strings.Contains(all, want) {
+				t.Errorf("case %d %s: %q not in\n%s", i, tc.id, want, all)
+			}
+		}
+		if len(f.Evidence) == 0 {
+			t.Errorf("case %d %s: a finding without evidence", i, tc.id)
+		}
+	}
+}
+
+func TestWorstRecordFirstAndEvidenceOnlyFromMatches(t *testing.T) {
+	f := builtin(t, "disk-full").Evaluate(facts("filesystems",
+		map[string]any{"mount": "/ok", "use_pct": 10, "inode_pct": 1},
+		map[string]any{"mount": "/var", "use_pct": 96, "inode_pct": 1},
+		map[string]any{"mount": "/data", "use_pct": 100, "inode_pct": 1},
+	))
+	if !strings.HasPrefix(f.Summary, "/data") || len(f.Details) != 2 {
+		t.Fatalf("summary %q details %v", f.Summary, f.Details)
+	}
+	for _, e := range f.Evidence {
+		if e.Excerpt == "A" {
+			t.Fatal("evidence from a non-matching record leaked into the finding")
+		}
+	}
+}
+
+func TestUnavailableFactNeverFires(t *testing.T) {
+	fs := facts("services", map[string]any{"name": "nginx", "running": false, "expected_running": true})
+	fs["services"].Status = collect.StatusUnavailable
+	if f := builtin(t, "service-down").Evaluate(fs); f != nil {
+		t.Fatal("playbook fired on an unavailable fact")
+	}
+}
+
+func TestEvaluateAllOrdersBySeverity(t *testing.T) {
+	pbs, _ := Load(playbooks.FS)
+	all := collect.Facts{}
+	for k, v := range facts("systemd_failed", map[string]any{"unit": "x.service", "active": "failed"}) {
+		all[k] = v
+	}
+	for k, v := range facts("oom_kills", map[string]any{"process": "java", "count": 1}) {
+		all[k] = v
+	}
+	got := EvaluateAll(pbs, all)
+	if len(got) != 2 || got[0].ID != "oom-kill" || got[1].ID != "systemd-failed" {
+		t.Fatalf("order: %v", got)
+	}
+}

@@ -1,0 +1,23 @@
+id: disk-full
+title: Filesystem full or almost full
+severity: warning
+fact: filesystems
+any:
+  - use_pct >= 95
+  - inode_pct >= 95
+critical_if:
+  - use_pct >= 99
+  - inode_pct >= 99
+order_by: -use_pct
+finding: >-
+  {{.mount}} ({{.fstype}} on {{.source}}) is {{.use_pct}}% full: {{.avail_h}} free of {{.size_h}},
+  inodes {{.inode_pct}}% used
+root_cause: >-
+  Something is writing to {{.mount}} faster than it is cleaned up (logs without rotation,
+  backups, uploads, caches, core dumps). Once it reaches 100% every write there fails with
+  "No space left on device", so services that log, write temp files or store data on
+  {{.mount}} start erroring or crash.
+next_steps:
+  - "Find what grew: sudo du -xh --max-depth=2 {{.mount}} 2>/dev/null | sort -h | tail -20"
+  - "Look for deleted files still held open by a process (space not freed until restart): sudo lsof +L1 {{.mount}}"
+  - "Check log rotation (/etc/logrotate.d) and old backups/archives before deleting anything"

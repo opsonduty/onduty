@@ -93,7 +93,7 @@ func collectOOMKills(ctx context.Context, env *Env) *Fact {
 			}
 			f.add(map[string]any{
 				"source": "kernel", "process": p, "pid": last.pid, "count": len(evs),
-				"cgroup": "", "line": last.line,
+				"cgroup": "", "unit": "", "memory_limit": "", "line": last.line,
 			}, Evidence{Source: res.Cmd + "  | grep 'Killed process'", Excerpt: strings.Join(lines, "\n")})
 		}
 	}

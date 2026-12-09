@@ -1,0 +1,19 @@
+id: high-load
+title: Load average far above CPU count
+severity: warning
+fact: load
+when:
+  - load1_per_cpu >= 2
+critical_if:
+  - load1_per_cpu >= 4
+finding: >-
+  Load average is {{.load1}} (1m) / {{.load5}} (5m) / {{.load15}} (15m) on {{.ncpu}} CPUs,
+  {{.load1_per_cpu}} per CPU
+root_cause: >-
+  More tasks are runnable or blocked on I/O than the CPUs can serve, so everything on the box
+  is slow. Either too many busy processes (see runaway-cpu findings) or processes stuck in
+  uninterruptible I/O wait (slow or full disk, NFS).
+next_steps:
+  - "Top CPU consumers: ps aux --sort=-%cpu | head -15"
+  - "Processes stuck in I/O wait (state D): ps -eo state,pid,cmd | grep '^D'"
+  - "Disk pressure: vmstat 1 5 (look at the wa and b columns)"

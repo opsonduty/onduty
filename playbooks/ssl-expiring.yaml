@@ -1,0 +1,20 @@
+id: ssl-expiring
+title: TLS certificate expiring or expired
+severity: warning
+fact: certs
+when:
+  - days_left < 14
+critical_if:
+  - days_left < 7
+order_by: days_left
+finding: >-
+  Certificate for {{.names}} {{if .expired}}EXPIRED on {{.not_after_date}}{{else}}expires in {{.days_left}} days
+  ({{.not_after_date}}){{end}}: {{.path}}
+root_cause: >-
+  The certificate is not being renewed{{if .self_signed}} (it is self-signed, so nothing renews it
+  automatically){{end}}. With certbot this usually means the renewal timer is not running or the
+  ACME challenge fails; otherwise it is renewed by hand and was forgotten. Referenced by {{.referenced_by}}.
+next_steps:
+  - "If certbot manages it: sudo certbot renew --dry-run, and check the timer: systemctl list-timers | grep -i certbot"
+  - "Otherwise renew it with your CA and replace {{.path}}"
+  - "Reload the web server afterwards so it serves the new certificate: sudo nginx -t && sudo systemctl reload nginx"
