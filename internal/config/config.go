@@ -38,7 +38,7 @@ type Mask struct {
 // Default returns the built-in configuration.
 func Default() Config {
 	return Config{
-		LLM:  LLM{Provider: "anthropic", Model: "claude-sonnet-5-5", MaxTokens: 2048},
+		LLM:  LLM{Provider: "anthropic", Model: "claude-opus-5-5", MaxTokens: 16000},
 		Mask: Mask{IPs: true, Emails: true},
 	}
 }
