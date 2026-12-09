@@ -58,7 +58,9 @@ for s in "${scenarios[@]}"; do
     sleep 1
   done
   if [ $ready = 0 ]; then
-    results+=("FAIL  $s  (scenario never became ready)"); echo FAIL
+    { docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oomkilled={{.State.OOMKilled}}' "$name"
+      docker logs --tail 50 "$name"; } >"$OUT/$s.notready.log" 2>&1
+    results+=("FAIL  $s  (scenario never became ready, see $OUT/$s.notready.log)"); echo FAIL
     [ "${KEEP:-0}" = 1 ] || docker rm -f "$name" >/dev/null 2>&1
     continue
   fi
