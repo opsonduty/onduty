@@ -1,0 +1,229 @@
+package collect
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeRunner answers allow-listed commands from a table; anything else errors.
+type fakeRunner map[string]Result
+
+func (f fakeRunner) Run(_ context.Context, name string, args ...string) (Result, error) {
+	if err := Check(name, args...); err != nil {
+		return Result{}, err
+	}
+	key := strings.TrimSpace(name + " " + strings.Join(args, " "))
+	if r, ok := f[key]; ok {
+		r.Cmd = "$ " + key
+		return r, nil
+	}
+	return Result{}, ErrNotFound
+}
+
+func testEnv(t *testing.T, files map[string]string, run fakeRunner) *Env {
+	return &Env{
+		Runner: run, Files: fixtureRoot(t, files),
+		Statfs: func(string) (FSStat, error) { return FSStat{}, os.ErrNotExist },
+		Sleep:  func(context.Context, time.Duration) error { return nil },
+		Now:    time.Now, CPUSample: time.Millisecond,
+	}
+}
+
+func TestParseMountinfo(t *testing.T) {
+	in := `22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw
+30 22 0:26 / /data rw,nosuid - tmpfs tmpfs rw,size=32768k
+31 22 7:0 / /snap/core/1 ro,nodev shared:5 - squashfs /dev/loop0 ro
+32 22 8:2 / /mnt/my\040disk rw - ext4 /dev/sda2 rw`
+	ms := parseMountinfo([]byte(in))
+	if len(ms) != 4 {
+		t.Fatalf("got %d mounts", len(ms))
+	}
+	if ms[1].mountpoint != "/data" || ms[1].fstype != "tmpfs" || ms[1].dev != "0:26" {
+		t.Errorf("bad /data mount: %+v", ms[1])
+	}
+	if !ms[2].readOnly {
+		t.Error("snap mount should be read-only")
+	}
+	if ms[3].mountpoint != "/mnt/my disk" {
+		t.Errorf("octal escape not decoded: %q", ms[3].mountpoint)
+	}
+}
+
+func TestFilesystemsCollector(t *testing.T) {
+	env := testEnv(t, map[string]string{"/proc/self/mountinfo": `22 1 8:1 / / rw - ext4 /dev/sda1 rw
+30 22 0:26 / /data rw - tmpfs tmpfs rw
+31 22 7:0 / /snap/x ro - squashfs /dev/loop0 ro
+33 22 8:1 /var/lib/docker /etc/hosts rw - ext4 /dev/sda1 rw`}, nil)
+	env.Statfs = func(p string) (FSStat, error) {
+		switch p {
+		case "/":
+			return FSStat{Blocks: 1000, Bfree: 600, Bavail: 550, Bsize: 4096, Files: 100, Ffree: 90}, nil
+		case "/data":
+			return FSStat{Blocks: 8192, Bfree: 0, Bavail: 0, Bsize: 4096, Files: 10, Ffree: 9}, nil
+		}
+		t.Errorf("statfs called for %s (squashfs or duplicate device)", p)
+		return FSStat{}, os.ErrNotExist
+	}
+	f := collectFilesystems(context.Background(), env)
+	if len(f.Records) != 2 {
+		t.Fatalf("got %d records: %+v", len(f.Records), f.Records)
+	}
+	d := f.Records[1].Fields
+	if d["mount"] != "/data" || d["use_pct"] != 100 || d["size_h"] != "32M" {
+		t.Errorf("unexpected /data record: %v", d)
+	}
+	if !strings.Contains(f.Records[1].Evidence[0].Excerpt, "100%") {
+		t.Error("evidence should show 100%")
+	}
+}
+
+func TestParseProcStat(t *testing.T) {
+	s := "1234 (my (weird) proc) R 1 1234 1234 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 1 0 5000 10000000 2560 18446744073709551615"
+	ps, err := parseProcStat(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps.pid != 1234 || ps.comm != "my (weird) proc" || ps.ticks != 300 || ps.startTicks != 5000 || ps.rssPages != 2560 {
+		t.Fatalf("bad parse: %+v", ps)
+	}
+	if got := cpuPct(100, 1.0); got != 100 {
+		t.Errorf("cpuPct(100 ticks, 1s) = %v, want 100", got)
+	}
+}
+
+func TestOOMFromKernelLogAndCgroup(t *testing.T) {
+	klog := `2026-12-09T10:00:00+0000 host kernel: nginx invoked oom-killer: gfp_mask=0x140cca
+2026-12-09T10:00:00+0000 host kernel: Out of memory: Killed process 4242 (java) total-vm:9000000kB
+2026-12-09T11:00:00+0000 host kernel: Memory cgroup out of memory: Killed process 4300 (java) total-vm:9000000kB`
+	env := testEnv(t, map[string]string{
+		"/sys/fs/cgroup/cgroup.controllers":                            "memory",
+		"/sys/fs/cgroup/system.slice/app.service/memory.events.local":  "low 0\nhigh 0\nmax 9\noom 2\noom_kill 2\n",
+		"/sys/fs/cgroup/system.slice/app.service/memory.max":           "536870912\n",
+		"/sys/fs/cgroup/system.slice/fine.service/memory.events.local": "oom 0\noom_kill 0\n",
+	}, fakeRunner{"journalctl -k -b --no-pager -o short-iso -n 5000": {Stdout: klog}})
+	f := collectOOMKills(context.Background(), env)
+	if len(f.Records) != 2 {
+		t.Fatalf("got %d records: %+v", len(f.Records), f.Records)
+	}
+	k := f.Records[0].Fields
+	if k["process"] != "java" || k["count"] != 2 || k["pid"] != "4300" {
+		t.Errorf("kernel record: %v", k)
+	}
+	c := f.Records[1].Fields
+	if c["unit"] != "app.service" || c["count"] != uint64(2) || c["memory_limit"] != "512M" {
+		t.Errorf("cgroup record: %v", c)
+	}
+}
+
+func TestOOMNoSourcesIsUnavailable(t *testing.T) {
+	env := testEnv(t, map[string]string{}, fakeRunner{})
+	if f := collectOOMKills(context.Background(), env); f.Status != StatusUnavailable {
+		t.Fatalf("status = %s (%s)", f.Status, f.Note)
+	}
+}
+
+func TestSystemdFailed(t *testing.T) {
+	env := testEnv(t, nil, fakeRunner{
+		"systemctl list-units --type=service --state=failed --no-legend --plain --no-pager": {
+			Stdout: "backup.service loaded failed failed Nightly backup\n",
+		},
+		"journalctl -u backup.service -b --no-pager -o short-iso -n 15": {
+			Stdout: "2026-12-09T03:00:00 host backup.sh[1]: rsync: connection refused\n2026-12-09T03:00:01 host systemd[1]: backup.service: Failed with result 'exit-code'.\n",
+		},
+	})
+	f := collectSystemdFailed(context.Background(), env)
+	if len(f.Records) != 1 || f.Records[0].Fields["unit"] != "backup.service" || len(f.Records[0].Evidence) != 2 {
+		t.Fatalf("unexpected: %+v", f.Records)
+	}
+	if !strings.Contains(f.Records[0].Fields["last_log"].(string), "exit-code") {
+		t.Error("last_log should hold the last journal line")
+	}
+}
+
+func TestSystemdAbsentIsUnavailable(t *testing.T) {
+	env := testEnv(t, nil, fakeRunner{})
+	if f := collectSystemdFailed(context.Background(), env); f.Status != StatusUnavailable {
+		t.Fatalf("status = %s", f.Status)
+	}
+}
+
+func TestServicesNginxDown(t *testing.T) {
+	env := testEnv(t, map[string]string{
+		"/usr/sbin/nginx":          "ELF",
+		"/proc/1/comm":             "sleep\n",
+		"/var/log/nginx/error.log": "2026/12/09 [notice] 1#1: start\n2026/12/09 20:09:15 [emerg] 8#8: unknown directive \"locaton\" in /etc/nginx/conf.d/shop.conf:4\n",
+	}, fakeRunner{})
+	f := collectServices(context.Background(), env)
+	if len(f.Records) != 1 {
+		t.Fatalf("got %d records", len(f.Records))
+	}
+	r := f.Records[0].Fields
+	if r["name"] != "nginx" || r["running"] != false || r["expected_running"] != true {
+		t.Errorf("record: %v", r)
+	}
+	if !strings.Contains(r["last_error"].(string), "locaton") {
+		t.Errorf("last_error = %q", r["last_error"])
+	}
+}
+
+func TestServicesDisabledUnitNotExpected(t *testing.T) {
+	env := testEnv(t, map[string]string{"/usr/sbin/nginx": "ELF", "/proc/1/comm": "sshd\n"},
+		fakeRunner{"systemctl is-enabled nginx.service": {Stdout: "disabled\n", ExitCode: 1}})
+	f := collectServices(context.Background(), env)
+	if f.Records[0].Fields["expected_running"] != false {
+		t.Fatal("a disabled unit should not be expected to run")
+	}
+}
+
+func TestCertsFromNginxConfig(t *testing.T) {
+	certPEM := selfSigned(t, "shop.example.test", time.Now().Add(72*time.Hour))
+	env := testEnv(t, map[string]string{
+		"/etc/nginx/conf.d/shop.conf": "server {\n  ssl_certificate /etc/ssl/shop/fullchain.pem;\n  ssl_certificate_key /etc/ssl/shop/privkey.pem;\n}\n",
+		"/etc/ssl/shop/fullchain.pem": certPEM,
+		"/etc/ssl/shop/privkey.pem":   "-----BEGIN PRIVATE KEY-----\nnope\n-----END PRIVATE KEY-----\n",
+	}, nil)
+	f := collectCerts(context.Background(), env)
+	if len(f.Records) != 1 {
+		t.Fatalf("got %d records (note %q)", len(f.Records), f.Note)
+	}
+	r := f.Records[0].Fields
+	if r["names"] != "shop.example.test" || r["days_left"] != 2 || r["path"] != "/etc/ssl/shop/fullchain.pem" {
+		t.Errorf("record: %v", r)
+	}
+}
+
+func selfSigned(t *testing.T, cn string, notAfter time.Time) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, DNSNames: []string{cn},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: notAfter,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+func TestRunAllRecoversPanics(t *testing.T) {
+	facts := RunAll(context.Background(), &Env{}, []Collector{
+		{"boom", func(context.Context, *Env) *Fact { panic("kaboom") }},
+	})
+	if facts["boom"].Status != StatusError {
+		t.Fatalf("panic should become an error fact, got %+v", facts["boom"])
+	}
+}

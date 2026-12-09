@@ -16,7 +16,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().String("config", "", "config file (default ~/.config/onduty/config.yaml)")
-	root.AddCommand(newDiagnoseCmd(), newVersionCmd())
+	root.AddCommand(newDiagnoseCmd(), newVersionCmd(), newFactsCmd())
 	return root
 }
 

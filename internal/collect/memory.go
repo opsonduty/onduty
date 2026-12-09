@@ -1,0 +1,183 @@
+package collect
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+func collectMemory(_ context.Context, env *Env) *Fact {
+	f := newFact("memory")
+	b, err := env.Files.ReadFile("/proc/meminfo")
+	if err != nil {
+		return f.fail(err)
+	}
+	m := parseKV(b) // values in kB
+	total, avail := m["MemTotal"], m["MemAvailable"]
+	swapTotal, swapFree := m["SwapTotal"], m["SwapFree"]
+	f.add(map[string]any{
+		"mem_total_mb":      total / 1024,
+		"mem_available_mb":  avail / 1024,
+		"mem_available_pct": 100 - ceilPct(total-avail, total),
+		"swap_total_mb":     swapTotal / 1024,
+		"swap_used_pct":     ceilPct(swapTotal-swapFree, swapTotal),
+	}, Evidence{
+		Source:  "/proc/meminfo",
+		Excerpt: fmt.Sprintf("MemTotal: %d kB\nMemAvailable: %d kB\nSwapTotal: %d kB\nSwapFree: %d kB", total, avail, swapTotal, swapFree),
+	})
+	return f
+}
+
+// Kernel OOM-killer lines, e.g.
+//
+//	Out of memory: Killed process 1234 (java) total-vm:...
+//	Memory cgroup out of memory: Killed process 99 (tail) ...
+var oomLineRe = regexp.MustCompile(`(?i)out of memory: Killed process (\d+) \(([^)]+)\)`)
+
+type oomEvent struct {
+	pid, process, line string
+}
+
+func parseOOMLines(log string) []oomEvent {
+	var out []oomEvent
+	for _, l := range strings.Split(log, "\n") {
+		if m := oomLineRe.FindStringSubmatch(l); m != nil {
+			out = append(out, oomEvent{pid: m[1], process: m[2], line: strings.TrimSpace(l)})
+		}
+	}
+	return out
+}
+
+// kernelLog returns the current boot's kernel log from journald, falling back to dmesg.
+func kernelLog(ctx context.Context, env *Env) (Result, error) {
+	res, err := env.Runner.Run(ctx, "journalctl", "-k", "-b", "--no-pager", "-o", "short-iso", "-n", "5000")
+	if err == nil && res.ExitCode == 0 && strings.TrimSpace(res.Stdout) != "" && !strings.Contains(res.Stdout, "No entries") {
+		return res, nil
+	}
+	res, err = env.Runner.Run(ctx, "dmesg", "-T")
+	if err != nil {
+		return res, err
+	}
+	if res.ExitCode != 0 {
+		return res, fmt.Errorf("%s: exit %d: %s", res.Cmd, res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return res, nil
+}
+
+func collectOOMKills(ctx context.Context, env *Env) *Fact {
+	f := newFact("oom_kills")
+	var notes []string
+
+	// 1. Kernel log: names the killed process.
+	if res, err := kernelLog(ctx, env); err != nil {
+		notes = append(notes, "kernel log unavailable: "+err.Error())
+	} else {
+		byProc := map[string][]oomEvent{}
+		var order []string
+		for _, e := range parseOOMLines(res.Stdout) {
+			if _, ok := byProc[e.process]; !ok {
+				order = append(order, e.process)
+			}
+			byProc[e.process] = append(byProc[e.process], e)
+		}
+		for _, p := range order {
+			evs := byProc[p]
+			last := evs[len(evs)-1]
+			var lines []string
+			for _, e := range evs[max(0, len(evs)-3):] {
+				lines = append(lines, e.line)
+			}
+			f.add(map[string]any{
+				"source": "kernel", "process": p, "pid": last.pid, "count": len(evs),
+				"cgroup": "", "line": last.line,
+			}, Evidence{Source: res.Cmd + "  | grep 'Killed process'", Excerpt: strings.Join(lines, "\n")})
+		}
+	}
+
+	// 2. cgroup v2 memory.events: works inside containers and names the service.
+	walked, err := walkCgroupOOM(env, f)
+	if err != nil {
+		notes = append(notes, "cgroup memory.events unavailable: "+err.Error())
+	} else if walked == 0 {
+		notes = append(notes, "no cgroup v2 memory.events found")
+	}
+	if len(f.Records) == 0 && len(notes) == 2 {
+		return f.unavailable("%s", strings.Join(notes, "; "))
+	}
+	f.Note = strings.Join(notes, "; ")
+	return f
+}
+
+// walkCgroupOOM reads memory.events(.local) for every cgroup up to a fixed
+// depth and records those with oom_kill > 0. Returns how many were read.
+func walkCgroupOOM(env *Env, f *Fact) (int, error) {
+	const root = "/sys/fs/cgroup"
+	if !env.Files.Exists(root + "/cgroup.controllers") {
+		return 0, errors.New("not cgroup v2")
+	}
+	type hit struct {
+		cg            string
+		kills         uint64
+		file, excerpt string
+		limit         string
+	}
+	var hits []hit
+	read := 0
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		file := dir + "/memory.events.local"
+		b, err := env.Files.ReadFile(file)
+		if err != nil {
+			file = dir + "/memory.events"
+			b, err = env.Files.ReadFile(file)
+		}
+		if err == nil {
+			read++
+			if k := parseKV(b)["oom_kill"]; k > 0 {
+				cg := strings.TrimPrefix(dir, root)
+				if cg == "" {
+					cg = "/"
+				}
+				lim, _ := env.Files.ReadFile(dir + "/memory.max")
+				hits = append(hits, hit{cg: cg, kills: k, file: file, excerpt: strings.TrimSpace(string(b)), limit: strings.TrimSpace(string(lim))})
+			}
+		}
+		if depth == 0 {
+			return
+		}
+		ents, err := env.Files.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range ents {
+			if e.IsDir() {
+				walk(dir+"/"+e.Name(), depth-1)
+			}
+		}
+	}
+	walk(root, 5)
+	sort.Slice(hits, func(i, j int) bool { return hits[i].kills > hits[j].kills })
+	for _, h := range hits {
+		unit := ""
+		if b := path.Base(h.cg); strings.HasSuffix(b, ".service") || strings.HasSuffix(b, ".scope") {
+			unit = b
+		}
+		limitH := "unlimited"
+		if h.limit != "" && h.limit != "max" {
+			limitH = humanBytes(atou(h.limit))
+		}
+		ev := Evidence{Source: h.file, Excerpt: h.excerpt}
+		if h.limit != "" {
+			ev.Excerpt += fmt.Sprintf("\n(%s/memory.max = %s)", path.Dir(h.file), h.limit)
+		}
+		f.add(map[string]any{
+			"source": "cgroup", "process": "", "pid": "", "count": h.kills,
+			"cgroup": h.cg, "unit": unit, "memory_limit": limitH, "line": "",
+		}, ev)
+	}
+	return read, nil
+}

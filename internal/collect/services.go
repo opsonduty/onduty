@@ -1,0 +1,139 @@
+package collect
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// service describes a well-known daemon onduty knows how to check.
+type service struct {
+	name     string
+	units    []string
+	procs    []string
+	binaries []string
+	logs     []string
+	errRe    *regexp.Regexp
+}
+
+var services = []service{
+	{
+		name: "nginx", units: []string{"nginx.service"}, procs: []string{"nginx"},
+		binaries: []string{"/usr/sbin/nginx"},
+		logs:     []string{"/var/log/nginx/error.log"},
+		errRe:    regexp.MustCompile(`\[(emerg|alert|crit)\]`),
+	},
+	{
+		name: "apache", units: []string{"apache2.service", "httpd.service"}, procs: []string{"apache2", "httpd"},
+		binaries: []string{"/usr/sbin/apache2", "/usr/sbin/httpd"},
+		logs:     []string{"/var/log/apache2/error.log", "/var/log/httpd/error_log"},
+		errRe:    regexp.MustCompile(`\[(\w+:)?(emerg|alert|crit)\]|AH00(015|072|526|558)`),
+	},
+	{
+		name: "mysql", units: []string{"mysql.service", "mariadb.service", "mysqld.service"}, procs: []string{"mysqld", "mariadbd"},
+		binaries: []string{"/usr/sbin/mysqld", "/usr/sbin/mariadbd"},
+		logs:     []string{"/var/log/mysql/error.log", "/var/log/mariadb/mariadb.log", "/var/log/mysqld.log"},
+		errRe:    regexp.MustCompile(`\[ERROR\]`),
+	},
+}
+
+// unitExpected asks systemd whether a unit is meant to run. Without systemd
+// (containers, other inits) an installed service is assumed to be expected.
+func unitExpected(ctx context.Context, env *Env, units []string) (expected bool, unit string, ev *Evidence) {
+	for _, u := range units {
+		res, err := env.Runner.Run(ctx, "systemctl", "is-enabled", u)
+		if err != nil { // systemctl missing or failing: no systemd to ask
+			return true, "", nil
+		}
+		state := strings.TrimSpace(res.Stdout)
+		e := &Evidence{Source: res.Cmd, Excerpt: strings.TrimSpace(res.Stdout + "\n" + res.Stderr)}
+		switch state {
+		case "enabled", "enabled-runtime", "static", "alias", "indirect", "generated":
+			return true, u, e
+		case "disabled", "masked", "masked-runtime", "linked", "linked-runtime":
+			return false, u, e
+		}
+		if _, noSystemd := systemdUnavailable(res, nil); noSystemd {
+			return true, "", nil
+		}
+	}
+	return true, "", nil
+}
+
+func collectServices(ctx context.Context, env *Env) *Fact {
+	f := newFact("services")
+	comms := processComms(env)
+	for _, s := range services {
+		installed := ""
+		for _, b := range s.binaries {
+			if env.Files.Exists(b) {
+				installed = b
+				break
+			}
+		}
+		if installed == "" {
+			continue
+		}
+		var pids []int
+		for _, p := range s.procs {
+			pids = append(pids, comms[p]...)
+		}
+		running := len(pids) > 0
+		expected, unit, unitEv := unitExpected(ctx, env, s.units)
+
+		var ev []Evidence
+		procEv := Evidence{Source: "/proc/*/comm"}
+		if running {
+			procEv.Excerpt = fmt.Sprintf("%s running: pids %v", s.name, pids)
+		} else {
+			procEv.Excerpt = fmt.Sprintf("no process named %s is running (binary %s is installed)", strings.Join(s.procs, " or "), installed)
+		}
+		ev = append(ev, procEv)
+		if unitEv != nil {
+			ev = append(ev, *unitEv)
+		}
+
+		// Most recent serious errors: log files, then the unit journal.
+		var errLines []string
+		for _, lp := range s.logs {
+			b, err := env.Files.Tail(lp, 128<<10)
+			if err != nil {
+				continue
+			}
+			var hits []string
+			for _, l := range strings.Split(string(b), "\n") {
+				if s.errRe.MatchString(l) {
+					hits = append(hits, strings.TrimSpace(l))
+				}
+			}
+			if len(hits) > 0 {
+				hits = hits[max(0, len(hits)-5):]
+				errLines = append(errLines, hits...)
+				ev = append(ev, Evidence{Source: lp, Excerpt: strings.Join(hits, "\n")})
+			}
+		}
+		if unit != "" && !running {
+			if jr, err := env.Runner.Run(ctx, "journalctl", "-u", unit, "-b", "--no-pager", "-o", "short-iso", "-n", "20"); err == nil && jr.ExitCode == 0 {
+				if lines := lastLines(jr.Stdout, 20); len(lines) > 0 && !strings.Contains(lines[0], "No entries") {
+					ev = append(ev, Evidence{Source: jr.Cmd, Excerpt: strings.Join(lines, "\n")})
+					for _, l := range lines {
+						if s.errRe.MatchString(l) || strings.Contains(l, "Failed") {
+							errLines = append(errLines, l)
+						}
+					}
+				}
+			}
+		}
+		lastErr := ""
+		if len(errLines) > 0 {
+			lastErr = errLines[len(errLines)-1]
+		}
+		f.add(map[string]any{
+			"name": s.name, "installed": true, "binary": installed, "running": running,
+			"pids": len(pids), "expected_running": expected, "unit": unit,
+			"last_error": lastErr, "error_count": len(errLines),
+		}, ev...)
+	}
+	return f
+}
