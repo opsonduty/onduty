@@ -2,7 +2,9 @@ package collect
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"regexp"
 	"strings"
 )
@@ -106,9 +108,14 @@ func collectServices(ctx context.Context, env *Env) *Fact {
 		}
 
 		// Most recent serious errors: log files, then the unit journal.
-		var errLines []string
+		var errLines, unreadable []string
 		for _, lp := range s.logs {
 			b, err := env.Files.Tail(lp, 128<<10)
+			if errors.Is(err, fs.ErrPermission) {
+				unreadable = append(unreadable, lp)
+				ev = append(ev, Evidence{Source: lp, Excerpt: "permission denied: this log could not be read (run onduty as root to see it)"})
+				continue
+			}
 			if err != nil {
 				continue
 			}
@@ -125,7 +132,7 @@ func collectServices(ctx context.Context, env *Env) *Fact {
 			}
 		}
 		if unit != "" && !running {
-			if jr, err := env.Runner.Run(ctx, "journalctl", "-u", unit, "-b", "--no-pager", "-o", "short-iso", "-n", "20"); err == nil && jr.ExitCode == 0 {
+			if jr, err := env.Runner.Run(ctx, "journalctl", "-u", unit, "-b", "--no-pager", "-o", "short-iso", "-n", "20"); err == nil && jr.ExitCode == 0 && !journalLimited(env, jr) {
 				if lines := lastLines(jr.Stdout, 20); len(lines) > 0 && !strings.Contains(lines[0], "No entries") {
 					ev = append(ev, Evidence{Source: jr.Cmd, Excerpt: strings.Join(lines, "\n")})
 					for _, l := range lines {
@@ -144,6 +151,7 @@ func collectServices(ctx context.Context, env *Env) *Fact {
 			"name": s.name, "installed": true, "binary": installed, "running": running,
 			"pids": len(pids), "expected_running": expected, "unit": unit,
 			"last_error": lastErr, "error_count": len(errLines),
+			"unreadable_logs": strings.Join(unreadable, ", "),
 		}, ev...)
 	}
 	return f

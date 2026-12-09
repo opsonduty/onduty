@@ -128,6 +128,9 @@ func TestPlaybooks(t *testing.T) {
 			true, Critical, []string{`unknown directive "locaton"`, "sudo nginx -t"}},
 		{"service-down", facts("services", map[string]any{"name": "mysql", "binary": "/usr/sbin/mysqld", "running": false, "expected_running": true, "unit": "mysql.service", "last_error": ""}),
 			true, Critical, []string{"logged no error", "journalctl -u mysql.service"}},
+		{"service-down", facts("services", map[string]any{"name": "nginx", "binary": "/usr/sbin/nginx", "running": false, "expected_running": true, "unit": "",
+			"last_error": "", "unreadable_logs": "/var/log/nginx/error.log"}),
+			true, Critical, []string{"could not be read with the current permissions", "run onduty as root"}},
 		{"service-down", facts("services", map[string]any{"name": "nginx", "running": false, "expected_running": false}), false, "", nil},
 		{"service-down", facts("services", map[string]any{"name": "nginx", "running": true, "expected_running": true}), false, "", nil},
 

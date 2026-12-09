@@ -74,6 +74,7 @@ func collectFilesystems(_ context.Context, env *Env) *Fact {
 			continue
 		}
 		st, err := env.Statfs(m.mountpoint)
+		env.vis().deniedIfPermission(m.mountpoint, err)
 		if err != nil || st.Blocks == 0 {
 			continue
 		}

@@ -77,6 +77,16 @@ func markdown(r *Report) string {
 			b.WriteString("  ```\n\n")
 		}
 	}
+	if v := r.Visibility; v != nil {
+		fmt.Fprintf(&b, "## Limited visibility\n\nRan as **%s** (uid %d). Problems in what onduty could not see are not in this report.\n\n", v.User, v.UID)
+		for _, l := range v.Limits {
+			fmt.Fprintf(&b, "- %s\n", l)
+		}
+		if len(v.Unreadable) > 0 {
+			fmt.Fprintf(&b, "- permission denied: %s\n", strings.Join(visiblePaths(v.Unreadable), ", "))
+		}
+		b.WriteString("\n")
+	}
 	b.WriteString("## Collectors\n\n| collector | status | note |\n|---|---|---|\n")
 	for _, c := range r.Collectors {
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", c.Name, c.Status, strings.ReplaceAll(c.Note, "|", `\|`))
@@ -147,10 +157,28 @@ func terminal(r *Report, color bool) string {
 	if len(skipped) > 0 {
 		fmt.Fprintf(&b, "%sNot checked: %s%s\n", p.dim, strings.Join(skipped, "; "), p.reset)
 	}
+	if v := r.Visibility; v != nil {
+		fmt.Fprintf(&b, "%sLimited visibility%s %s(ran as %s, uid %d; problems in what onduty could not see are not reported)%s\n", p.yellow, p.reset, p.dim, v.User, v.UID, p.reset)
+		for _, l := range v.Limits {
+			fmt.Fprintf(&b, "  - %s\n", l)
+		}
+		if len(v.Unreadable) > 0 {
+			fmt.Fprintf(&b, "  - permission denied: %s\n", strings.Join(visiblePaths(v.Unreadable), ", "))
+		}
+	}
 	if r.SummaryNote != "" {
 		fmt.Fprintf(&b, "%s%s%s\n", p.dim, r.SummaryNote, p.reset)
 	}
 	return b.String()
+}
+
+// visiblePaths caps a long path list for human output (JSON keeps all).
+func visiblePaths(ps []string) []string {
+	const max = 12
+	if len(ps) <= max {
+		return ps
+	}
+	return append(append([]string{}, ps[:max]...), fmt.Sprintf("and %d more", len(ps)-max))
 }
 
 func indent(s, pre string) string {

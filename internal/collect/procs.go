@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"fmt"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -128,8 +129,30 @@ func uptime(env *Env) float64 {
 	return v
 }
 
+// procHidden reports (and records) /proc mounted with hidepid, which hides
+// other users' processes from non-root users.
+func procHidden(env *Env) {
+	b, err := env.Files.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		left, right, ok := strings.Cut(l, " - ")
+		lf, rf := strings.Fields(left), strings.Fields(right)
+		if !ok || len(lf) < 5 || lf[4] != "/proc" || len(rf) < 3 {
+			continue
+		}
+		for _, o := range strings.Split(rf[2], ",") {
+			if v, ok := strings.CutPrefix(o, "hidepid="); ok && v != "0" && v != "off" && os.Geteuid() != 0 {
+				env.vis().limit("processes: /proc is mounted with hidepid=" + v + "; other users' processes are invisible to non-root users")
+			}
+		}
+	}
+}
+
 func collectProcesses(ctx context.Context, env *Env) *Fact {
 	f := newFact("processes")
+	procHidden(env)
 	t0 := env.Now()
 	s0 := sampleProcs(env)
 	if len(s0) == 0 {

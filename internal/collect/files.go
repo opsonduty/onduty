@@ -33,7 +33,8 @@ var denyGlobs = []string{
 // Root, if set, is prepended to every path (used by tests with fixture trees).
 type FileReader struct {
 	Root     string
-	MaxBytes int64 // per ReadFile; default 4 MiB
+	MaxBytes int64       // per ReadFile; default 4 MiB
+	Vis      *Visibility // records permission-denied paths; may be nil
 }
 
 func hasPrefix(p string, prefixes []string) bool {
@@ -81,6 +82,7 @@ func (r *FileReader) resolve(p string, prefixes []string) (string, error) {
 	}
 	real, err := filepath.EvalSymlinks(filepath.Join(root, filepath.Clean(p)))
 	if err != nil {
+		r.Vis.deniedIfPermission(filepath.Clean(p), err)
 		return "", err
 	}
 	logical := real
@@ -102,7 +104,9 @@ func (r *FileReader) open(p string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.OpenFile(real, os.O_RDONLY, 0)
+	f, err := os.OpenFile(real, os.O_RDONLY, 0)
+	r.Vis.deniedIfPermission(filepath.Clean(p), err)
+	return f, err
 }
 
 // ReadFile reads up to MaxBytes of p.
@@ -154,7 +158,9 @@ func (r *FileReader) ReadDir(p string) ([]fs.DirEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadDir(real)
+	ents, err := os.ReadDir(real)
+	r.Vis.deniedIfPermission(filepath.Clean(p), err)
+	return ents, err
 }
 
 // Exists reports whether p exists (read or stat allow-list).

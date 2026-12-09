@@ -44,7 +44,7 @@ func collectSystemdFailed(ctx context.Context, env *Env) *Fact {
 		ev := []Evidence{{Source: res.Cmd, Excerpt: strings.Join([]string{u.unit, u.load, u.active, u.sub, u.description}, " ")}}
 		lastLog := ""
 		if i < 5 { // bound the number of journal reads
-			if jr, err := env.Runner.Run(ctx, "journalctl", "-u", u.unit, "-b", "--no-pager", "-o", "short-iso", "-n", "15"); err == nil && jr.ExitCode == 0 {
+			if jr, err := env.Runner.Run(ctx, "journalctl", "-u", u.unit, "-b", "--no-pager", "-o", "short-iso", "-n", "15"); err == nil && jr.ExitCode == 0 && !journalLimited(env, jr) {
 				lines := lastLines(jr.Stdout, 15)
 				if len(lines) > 0 {
 					lastLog = lines[len(lines)-1]

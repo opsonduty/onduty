@@ -55,7 +55,8 @@ func parseOOMLines(log string) []oomEvent {
 // kernelLog returns the current boot's kernel log from journald, falling back to dmesg.
 func kernelLog(ctx context.Context, env *Env) (Result, error) {
 	res, err := env.Runner.Run(ctx, "journalctl", "-k", "-b", "--no-pager", "-o", "short-iso", "-n", "5000")
-	if err == nil && res.ExitCode == 0 && strings.TrimSpace(res.Stdout) != "" && !strings.Contains(res.Stdout, "No entries") {
+	if err == nil && res.ExitCode == 0 && !journalLimited(env, res) &&
+		strings.TrimSpace(res.Stdout) != "" && !strings.Contains(res.Stdout, "No entries") {
 		return res, nil
 	}
 	res, err = env.Runner.Run(ctx, "dmesg", "-T")
@@ -63,6 +64,9 @@ func kernelLog(ctx context.Context, env *Env) (Result, error) {
 		return res, err
 	}
 	if res.ExitCode != 0 {
+		if strings.Contains(res.Stderr, "not permitted") {
+			env.vis().limit("kernel log: dmesg is not permitted (needs root or CAP_SYSLOG when kernel.dmesg_restrict=1); OOM kills are seen only through cgroup counters, without process names")
+		}
 		return res, fmt.Errorf("%s: exit %d: %s", res.Cmd, res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
 	return res, nil

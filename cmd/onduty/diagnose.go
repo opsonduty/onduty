@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -62,9 +64,11 @@ func runDiagnose(cmd *cobra.Command, cfg config.Config, o diagnoseOpts) error {
 	}
 
 	ctx := cmd.Context()
-	facts := collect.RunAll(ctx, collect.DefaultEnv(), collect.Default())
+	env := collect.DefaultEnv()
+	facts := collect.RunAll(ctx, env, collect.Default())
 	findings := playbook.EvaluateAll(pbs, facts)
 	rep := report.Build(version, time.Now(), facts, len(pbs), findings)
+	rep.Visibility = visibility(env.Vis)
 
 	if o.noLLM {
 		rep.SummaryNote = "LLM summary disabled (--no-llm)."
@@ -85,6 +89,24 @@ func runDiagnose(cmd *cobra.Command, cfg config.Config, o diagnoseOpts) error {
 		color = isTerminal(os.Stdout) && os.Getenv("NO_COLOR") == ""
 	}
 	return report.Render(w, rep, format, color)
+}
+
+// visibility turns recorded blind spots into the report section. Running as
+// a non-root user is itself noted, even if nothing was denied.
+func visibility(v *collect.Visibility) *report.Visibility {
+	paths, limits := v.Snapshot()
+	uid := os.Geteuid()
+	if uid == 0 && len(paths) == 0 && len(limits) == 0 {
+		return nil
+	}
+	name := strconv.Itoa(uid)
+	if u, err := user.LookupId(name); err == nil {
+		name = u.Username
+	}
+	if uid != 0 {
+		limits = append([]string{"not running as root: anything that needs root could not be checked"}, limits...)
+	}
+	return &report.Visibility{User: name, UID: uid, Unreadable: paths, Limits: limits}
 }
 
 func isTerminal(f *os.File) bool {

@@ -112,6 +112,15 @@ func BuildPrompt(r *report.Report, opts config.Mask) Prompt {
 	if len(notChecked) > 0 {
 		fmt.Fprintf(&b, "Could not check: %s\n", strings.Join(notChecked, "; "))
 	}
+	if v := r.Visibility; v != nil {
+		fmt.Fprintf(&b, "Limited visibility: onduty ran without full privileges; absence of evidence below is not evidence of health.\n")
+		for _, l := range v.Limits {
+			fmt.Fprintf(&b, "  - %s\n", l)
+		}
+		if len(v.Unreadable) > 0 {
+			fmt.Fprintf(&b, "  - permission denied: %s\n", strings.Join(v.Unreadable, ", "))
+		}
+	}
 
 	text := b.String()
 	if h := r.Host.Hostname; h != "" && h != "<nil>" {

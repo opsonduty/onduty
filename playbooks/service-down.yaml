@@ -9,7 +9,9 @@ finding: >-
   {{.name}} is installed ({{.binary}}) but not running{{if .last_error}}. Last error: {{.last_error}}{{end}}
 root_cause: >-
   {{if .last_error}}{{.name}} failed to start or crashed. The most recent serious log entry is:
-  {{.last_error}}{{else}}{{.name}} is not running and logged no error; it may have been stopped by
+  {{.last_error}}{{else if .unreadable_logs}}{{.name}} is not running. Its log ({{.unreadable_logs}}) could not
+  be read with the current permissions, so the reason is unknown: run onduty as root to see it.
+  {{- else}}{{.name}} is not running and logged no error; it may have been stopped by
   hand, killed (see OOM findings) or never started after a reboot.{{end}}
 next_steps:
   - >-

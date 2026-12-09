@@ -46,6 +46,15 @@ type CollectorStatus struct {
 	Note   string         `json:"note,omitempty"`
 }
 
+// Visibility says what onduty could not see on this run (usually because
+// it was not run as root). Omitted when there were no blind spots.
+type Visibility struct {
+	User       string   `json:"user"`
+	UID        int      `json:"uid"`
+	Unreadable []string `json:"unreadable,omitempty"` // permission denied
+	Limits     []string `json:"limits,omitempty"`     // partial views
+}
+
 // Summary is the optional LLM-written explanation.
 type Summary struct {
 	Provider string `json:"provider"`
@@ -63,6 +72,7 @@ type Report struct {
 	Summary     *Summary          `json:"summary,omitempty"`
 	SummaryNote string            `json:"summary_note,omitempty"` // why there is no summary
 	Playbooks   int               `json:"playbooks_run"`
+	Visibility  *Visibility       `json:"visibility,omitempty"`
 	Collectors  []CollectorStatus `json:"collectors"`
 }
 

@@ -90,13 +90,17 @@ type Env struct {
 	SelfPID int
 	// CPUSample is how long process CPU usage is sampled for.
 	CPUSample time.Duration
+	// Vis records what could not be seen (permissions). May be nil.
+	Vis *Visibility
 }
 
 // DefaultEnv returns an Env for the real machine.
 func DefaultEnv() *Env {
+	vis := NewVisibility()
 	return &Env{
+		Vis:       vis,
 		Runner:    NewRunner(),
-		Files:     &FileReader{},
+		Files:     &FileReader{Vis: vis},
 		Statfs:    statfs,
 		Sleep:     sleepCtx,
 		Now:       time.Now,
