@@ -161,6 +161,11 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 				servers = append(servers, strings.SplitN(fs[1], "%", 2)[0])
 			}
 		}
+	case errors.Is(err, ErrPathNotAllowed):
+		// onduty's own read policy, not a broken system: say what was not
+		// checked rather than guess (the 127.0.0.1 fallback would be wrong).
+		t, _ := env.Files.Readlink("/etc/resolv.conf")
+		return f.unavailable("/etc/resolv.conf points to %s, outside the paths onduty reads; DNS not checked", t)
 		ev = append(ev, Evidence{Source: "/etc/resolv.conf", Excerpt: strings.Join(lastLines(stripComments(string(b)), 10), "\n")})
 	default:
 		if t, lerr := env.Files.Readlink("/etc/resolv.conf"); lerr == nil && errors.Is(err, fs.ErrNotExist) {

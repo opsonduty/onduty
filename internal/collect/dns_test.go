@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -103,5 +105,25 @@ func TestDNSOffline(t *testing.T) {
 	}
 	if _, limits := env.Vis.Snapshot(); len(limits) != 1 {
 		t.Errorf("limits: %v", limits)
+	}
+}
+
+// TestDNSResolvConfOutsideAllowList: a resolv.conf symlink to a target
+// onduty does not read is "not checked", never "DNS broken".
+func TestDNSResolvConfOutsideAllowList(t *testing.T) {
+	env := testEnv(t, map[string]string{"/opt/net/resolv.conf": "nameserver 192.0.2.1\n", "/etc/hostname": "web1\n"}, nil)
+	if err := os.Symlink("../opt/net/resolv.conf", filepath.Join(env.Files.Root, "etc/resolv.conf")); err != nil {
+		t.Fatal(err)
+	}
+	env.DNSProbe = func(context.Context, string) error { t.Error("probed a guessed server"); return nil }
+	f := collectDNS(context.Background(), env)
+	if f.Status != StatusUnavailable || len(f.Records) != 0 || !strings.Contains(f.Note, "/opt/net/resolv.conf") {
+		t.Fatalf("fact: %+v", f)
+	}
+	// openSUSE/SLES (netconfig) and WSL targets are read.
+	for _, p := range []string{"/run/netconfig/resolv.conf", "/run/connman/resolv.conf", "/mnt/wsl/resolv.conf"} {
+		if err := CheckPath(p, readPrefixes); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
 	}
 }

@@ -17,6 +17,8 @@ var ErrPathNotAllowed = errors.New("path not on the read-only allow-list")
 var readPrefixes = []string{"/proc", "/sys/fs/cgroup", "/etc", "/var/log", "/usr/lib/os-release", "/usr/local/etc/php-fpm.d", "/usr/local/etc/php-fpm.conf",
 	// where /etc/resolv.conf points with systemd-resolved, NetworkManager, resolvconf
 	"/run/systemd/resolve", "/run/NetworkManager/resolv.conf", "/run/NetworkManager/no-stub-resolv.conf", "/run/resolvconf/resolv.conf",
+	// ... with netconfig (openSUSE/SLES), connman, WSL
+	"/run/netconfig/resolv.conf", "/run/connman/resolv.conf", "/mnt/wsl/resolv.conf",
 	// who is logged in (binary utmp records: user, tty, remote host)
 	"/run/utmp", "/var/run/utmp",
 	// crontabs of users (root-only directory)
