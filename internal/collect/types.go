@@ -150,6 +150,7 @@ func Default() []Collector {
 		{"systemd_failed", collectSystemdFailed},
 		{"services", collectServices},
 		{"certs", collectCerts},
+		{"mysql", collectMySQL},
 	}
 }
 

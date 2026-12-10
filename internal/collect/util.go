@@ -101,3 +101,5 @@ func firstN(s []string, n int) []string {
 	}
 	return s
 }
+
+func itoa(n int) string { return strconv.Itoa(n) }

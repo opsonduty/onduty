@@ -210,7 +210,8 @@ var ErrWalkBudget = errors.New("walk budget exhausted")
 // WalkMeta visits regular files under dir with their metadata (like
 // find -xdev -type f), without reading any file content, following no
 // symlinks and staying on dir's device. It stops after maxEntries entries
-// or at the context deadline. Unreadable directories are skipped.
+// or when deadline returns true (ErrWalkBudget). Unreadable directories
+// below dir are skipped; an unreadable dir itself is an error.
 func (r *FileReader) WalkMeta(dir string, maxEntries int, deadline func() bool, fn func(p string, info fs.FileInfo)) error {
 	root, err := r.StatMeta(dir)
 	if err != nil {
@@ -221,6 +222,10 @@ func (r *FileReader) WalkMeta(dir string, maxEntries int, deadline func() bool, 
 	base := filepath.Join(r.Root, filepath.Clean(dir))
 	return filepath.WalkDir(base, func(full string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if full == base { // the root itself is unreadable: say so, never "empty"
+				r.Vis.deniedIfPermission(filepath.Clean(dir), err)
+				return err
+			}
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}

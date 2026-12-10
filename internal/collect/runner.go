@@ -52,6 +52,10 @@ var allowList = []struct {
 	{"journalctl", []string{"-k", "-b", "--no-pager", "-o", "short-iso", "-n", "{n}"}},
 	{"journalctl", []string{"-u", "{unit}", "-b", "--no-pager", "-o", "short-iso", "-n", "{n}"}},
 	{"dmesg", []string{"-T"}},
+	// Mail queue size, for when the spool is not readable as this user.
+	{"postqueue", []string{"-p"}},
+	{"exim", []string{"-bpc"}},
+	{"exim4", []string{"-bpc"}},
 }
 
 // Check reports whether name+args is on the allow-list.

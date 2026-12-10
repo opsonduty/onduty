@@ -81,7 +81,8 @@ func inetSockets(env *Env, protos ...string) []inetSock {
 	return out
 }
 
-// unixConnected returns the inodes of connected unix sockets (/proc/net/unix St 03).
+// unixConnected returns the inodes of connected unix stream sockets
+// (/proc/net/unix Type 0001, St 03).
 func unixConnected(env *Env) map[uint64]bool {
 	out := map[uint64]bool{}
 	b, err := env.Files.ReadFile("/proc/net/unix")
@@ -93,7 +94,7 @@ func unixConnected(env *Env) map[uint64]bool {
 		if i == 0 || len(f) < 7 {
 			continue
 		}
-		if f[5] == "03" {
+		if f[4] == "0001" && f[5] == "03" {
 			out[atou(f[6])] = true
 		}
 	}

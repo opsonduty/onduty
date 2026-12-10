@@ -1,0 +1,23 @@
+id: mysql-too-many-connections
+title: MySQL/MariaDB refusing connections (max_connections reached)
+severity: critical
+fact: mysql
+# Either clients logged "Too many connections" (ERROR 1040), or the live
+# connection count is at the limit right now.
+any:
+  - too_many_hits > 0
+  - conn_pct >= 90
+finding: >-
+  MySQL/MariaDB {{if .too_many_hits}}refused clients with "Too many connections" ({{.too_many_hits}} log
+  line(s); last: {{.last_hit}}){{else}}is at {{.conn_pct}}% of max_connections{{end}}
+  {{- if .running}}. Now {{.connections}} of max_connections {{.max_connections}} are in use{{end}}
+root_cause: >-
+  Every connection slot (max_connections = {{.max_connections}}, from {{.max_connections_source}}) is taken,
+  so new clients get ERROR 1040. Usually the slots are held by connections that are not doing work:
+  slow or locked queries piling up, an application leaking connections or opening one per request
+  without pooling, or more PHP-FPM/app workers than the database allows. Raising the limit hides the
+  problem if queries are stuck.
+next_steps:
+  - "See who holds the slots and what they run: sudo mysql -e 'SHOW FULL PROCESSLIST' (look for many Sleep or long-running/locked queries and which user/host they come from)"
+  - "Compare with the peak: sudo mysql -e \"SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected','Max_used_connections','Aborted_connects')\""
+  - "Fix the cause (kill stuck queries, close/pool connections in the app, cap app workers); only then consider raising max_connections in the [mysqld] section and checking memory per connection"

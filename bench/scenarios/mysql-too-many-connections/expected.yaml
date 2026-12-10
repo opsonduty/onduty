@@ -1,0 +1,4 @@
+# Every MariaDB connection slot is held by stuck queries; the app gets ERROR 1040.
+finding: mysql-too-many-connections
+keywords: ["too many connections"]
+exact: true
