@@ -26,15 +26,12 @@ func TestFilesystemsGrowthNamesRecentFile(t *testing.T) {
 	calls := 0
 	env.Statfs = func(string) (FSStat, error) {
 		calls++
-		free := uint64(200000) // 4 KiB blocks
-		if calls > 1 {
-			free -= 2560 // 10 MiB more used
-		}
+		free := uint64(200000) - uint64(calls-1)*1280 // 5 MiB more used per sample (4 KiB blocks)
 		return FSStat{Blocks: 262144, Bfree: free, Bavail: free, Bsize: 4096, Files: 100, Ffree: 90}, nil
 	}
 	base := time.Now()
 	ticks := 0
-	env.Now = func() time.Time { ticks++; return base.Add(time.Duration(ticks-1) * 5 * time.Second) }
+	env.Now = func() time.Time { ticks++; return base.Add(time.Duration(ticks-1) * 2500 * time.Millisecond) }
 	env.DiskSample = time.Millisecond
 
 	f := collectFilesystems(context.Background(), env)
@@ -51,6 +48,49 @@ func TestFilesystemsGrowthNamesRecentFile(t *testing.T) {
 	}
 	if r["top_file"] != "/data/logs/debug.log" {
 		t.Errorf("top_file = %v (the bigger archive is old and must not win)", r["top_file"])
+	}
+}
+
+// growthEnv returns an env whose /data reports usedMiB[i] at sample i,
+// samples 2.5s apart, on a 1 GiB filesystem.
+func growthEnv(t *testing.T, usedMiB ...uint64) *Env {
+	env := testEnv(t, map[string]string{"/proc/self/mountinfo": "30 22 0:26 / /data rw - tmpfs tmpfs rw\n"}, nil)
+	calls := 0
+	env.Statfs = func(string) (FSStat, error) {
+		u := usedMiB[min(calls, len(usedMiB)-1)] * 256 // 4 KiB blocks
+		calls++
+		return FSStat{Blocks: 262144, Bfree: 262144 - u, Bavail: 262144 - u, Bsize: 4096, Files: 100, Ffree: 90}, nil
+	}
+	base := time.Now()
+	ticks := 0
+	env.Now = func() time.Time { ticks++; return base.Add(time.Duration(ticks-1) * 2500 * time.Millisecond) }
+	env.DiskSample = time.Millisecond
+	return env
+}
+
+// TestFilesystemsBurstIsNotFilling: apt upgrade, a backup chunk or a build
+// writes a burst. Growth in one interval only, or too little in one, is not
+// a disk filling up; steady growth is.
+func TestFilesystemsBurstIsNotFilling(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		usedMiB []uint64
+		growing bool
+	}{
+		{"one burst, then quiet", []uint64{100, 140, 140}, false},
+		{"quiet, then a burst", []uint64{100, 100, 140}, false},
+		{"burst, then cleaned up", []uint64{100, 140, 101}, false},
+		{"steady but tiny (log lines)", []uint64{100, 100, 100}, false},
+		{"steady 1 MiB/s", []uint64{100, 102, 105}, true},
+	} {
+		f := collectFilesystems(context.Background(), growthEnv(t, c.usedMiB...))
+		r := f.Records[0].Fields
+		if r["growing"] != c.growing {
+			t.Errorf("%s: growing = %v, want %v (%v)", c.name, r["growing"], c.growing, r)
+		}
+		if c.growing && r["grow_rate_h"] != "819K/s" {
+			t.Errorf("%s: the slower interval sets the rate: %v", c.name, r["grow_rate_h"])
+		}
 	}
 }
 

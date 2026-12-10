@@ -3,8 +3,10 @@ title: Filesystem filling up fast
 severity: warning
 fact: filesystems
 # Below the disk-full threshold, but at the rate measured over the sample
-# it will be full within the hour. The collector only reports growth of at
-# least 1 MiB over the sample, so a few log lines never count.
+# it will be full within the hour. The collector only reports sustained
+# growth: three samples over 5s, growth in each interval, at least 1 MiB in
+# all (about 200 KiB/s), with time to full from the slower interval. A few
+# log lines or one write burst (apt upgrade, a backup chunk) never count.
 when:
   - growing == true
   - use_pct < 95

@@ -66,13 +66,61 @@ func unescapeOctal(s string) string {
 	return b.String()
 }
 
-// growMin is the smallest growth over the sample that counts as growing:
-// below it, a few log lines or a temp file would look like a trend.
-const growMin = 1 << 20
+// A filesystem counts as filling only on sustained growth: three samples
+// (DiskSample apart in total), growth in each interval of at least
+// growStep, and growMin overall (a rate of about 200 KiB/s over 5s), so a
+// few log lines never count. A single burst (apt upgrade, a backup chunk,
+// a build) grows in one interval, not both. Time to full is taken from the
+// slower interval.
+const (
+	growMin     = 1 << 20
+	growStep    = 256 << 10
+	diskSamples = 3
+)
 
 type fsSample struct {
 	m  mount
 	st FSStat
+}
+
+type growth struct {
+	grew        uint64
+	rate        float64 // bytes/s, the slowest interval's
+	used, steps []string
+}
+
+// sustainedGrowth reports whether dev grew by at least growStep in every
+// interval between samples and growMin overall.
+func sustainedGrowth(dev string, samples []map[string]fsSample, at []time.Time) (growth, bool) {
+	var g growth
+	if len(samples) < 2 {
+		return g, false
+	}
+	usedAt := func(i int) (uint64, bool) {
+		sm, ok := samples[i][dev]
+		return (sm.st.Blocks - sm.st.Bfree) * sm.st.Bsize, ok
+	}
+	first, ok := usedAt(0)
+	if !ok {
+		return g, false
+	}
+	g.used = []string{humanBytes(first)}
+	prev := first
+	for i := 1; i < len(samples); i++ {
+		u, ok := usedAt(i)
+		secs := at[i].Sub(at[i-1]).Seconds()
+		if !ok || secs <= 0 || u < prev+growStep {
+			return g, false
+		}
+		if r := float64(u-prev) / secs; g.rate == 0 || r < g.rate {
+			g.rate = r
+		}
+		g.used = append(g.used, humanBytes(u))
+		g.steps = append(g.steps, fmt.Sprintf("+%s in %.1fs", humanBytes(u-prev), secs))
+		prev = u
+	}
+	g.grew = prev - first
+	return g, g.grew >= growMin
 }
 
 // errStatfsHung: statfs did not return within env.StatfsTimeout.
@@ -139,15 +187,19 @@ func collectFilesystems(ctx context.Context, env *Env) *Fact {
 			env.vis().limit(fmt.Sprintf("filesystems: %s (%s) did not answer statfs within %s: a hung network mount? Not checked", mp, what, env.StatfsTimeout))
 		}
 	}()
-	first := sampleFilesystems(env, mounts, hung)
-	second := first
+	samples := []map[string]fsSample{sampleFilesystems(env, mounts, hung)}
+	at := []time.Time{t0}
 	if env.DiskSample > 0 {
-		if err := env.Sleep(ctx, env.DiskSample); err != nil {
-			return f.fail(err)
+		for i := 1; i < diskSamples; i++ {
+			if err := env.Sleep(ctx, env.DiskSample/(diskSamples-1)); err != nil {
+				return f.fail(err)
+			}
+			samples = append(samples, sampleFilesystems(env, mounts, hung))
+			at = append(at, env.Now())
 		}
-		second = sampleFilesystems(env, mounts, hung)
 	}
-	elapsed := env.Now().Sub(t0).Seconds()
+	second := samples[len(samples)-1]
+	elapsed := at[len(at)-1].Sub(t0).Seconds()
 
 	seen := map[string]bool{}
 	for _, m := range mounts { // mountinfo order, for a stable report
@@ -185,25 +237,20 @@ func collectFilesystems(ctx context.Context, env *Env) *Fact {
 				m.source, m.fstype, humanBytes(size), humanBytes(used), humanBytes(avail), usePct, inodePct, m.mountpoint),
 		}}
 		var since time.Time
-		if prev, ok := first[m.dev]; ok && elapsed > 0 {
-			usedBefore := (prev.st.Blocks - prev.st.Bfree) * prev.st.Bsize
-			if used >= usedBefore+growMin {
-				grew := used - usedBefore
-				rate := float64(grew) / elapsed
-				eta := float64(avail) / rate
-				fields["growing"] = true
-				fields["grew_bytes"] = grew
-				fields["grow_rate_h"] = humanBytes(uint64(rate)) + "/s"
-				fields["fill_eta_s"] = int64(eta)
-				fields["fill_eta_h"] = humanDuration(eta)
-				fields["sample_s"] = round1(elapsed)
-				ev = append(ev, Evidence{
-					Source: fmt.Sprintf("statfs(%s) sampled twice, %.1fs apart", m.mountpoint, elapsed),
-					Excerpt: fmt.Sprintf("used %s -> %s (+%s in %.1fs, %s/s); %s free: full in about %s at this rate",
-						humanBytes(usedBefore), humanBytes(used), humanBytes(grew), elapsed, humanBytes(uint64(rate)), humanBytes(avail), humanDuration(eta)),
-				})
-				since = t0.Add(-time.Second)
-			}
+		if g, ok := sustainedGrowth(m.dev, samples, at); ok {
+			eta := float64(avail) / g.rate
+			fields["growing"] = true
+			fields["grew_bytes"] = g.grew
+			fields["grow_rate_h"] = humanBytes(uint64(g.rate)) + "/s"
+			fields["fill_eta_s"] = int64(eta)
+			fields["fill_eta_h"] = humanDuration(eta)
+			fields["sample_s"] = round1(elapsed)
+			ev = append(ev, Evidence{
+				Source: fmt.Sprintf("statfs(%s) sampled %d times over %.1fs", m.mountpoint, len(samples), elapsed),
+				Excerpt: fmt.Sprintf("used %s, grew in every interval (%s); %s free: full in about %s at the slower rate, %s/s",
+					strings.Join(g.used, " -> "), strings.Join(g.steps, ", "), humanBytes(avail), humanDuration(eta), humanBytes(uint64(g.rate))),
+			})
+			since = t0.Add(-time.Second)
 		}
 		if since.IsZero() && (usePct >= 95 || inodePct >= 95) {
 			since = t0.Add(-time.Hour)

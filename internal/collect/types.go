@@ -90,7 +90,7 @@ type Env struct {
 	SelfPID int
 	// CPUSample is how long process CPU usage is sampled for.
 	CPUSample time.Duration
-	// DiskSample is the gap between the two filesystem usage samples that
+	// DiskSample is the time over which three filesystem usage samples
 	// detect a disk filling up (0: one sample, no growth detection).
 	DiskSample time.Duration
 	// DNSProbe sends one DNS query to a nameserver; nil disables DNS checks.

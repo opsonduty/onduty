@@ -1,0 +1,4 @@
+# A one-off 40 MiB write burst (apt unpacking, a backup archive) lands 1 s
+# after onduty starts; /data is not filling up. Report nothing.
+expect: []
+exact: true
