@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -153,5 +154,30 @@ func TestControlCharsNeutralised(t *testing.T) {
 	var back Report
 	if err := json.Unmarshal(b.Bytes(), &back); err != nil || back.Findings[0].Summary != evil {
 		t.Fatalf("JSON must round-trip the raw text: %v", err)
+	}
+}
+
+// TestManyDetailsSayHowManyMore: a finding with more detail lines than the
+// text reports show says how many it left out; JSON keeps every line.
+func TestManyDetailsSayHowManyMore(t *testing.T) {
+	r := sample()
+	for i := 1; i <= 8; i++ {
+		r.Findings[0].Details = append(r.Findings[0].Details, fmt.Sprintf("container c%d was OOM-killed", i))
+	}
+	for _, f := range []Format{Terminal, Markdown} {
+		var b bytes.Buffer
+		if err := Render(&b, r, f, false); err != nil {
+			t.Fatal(err)
+		}
+		out := b.String()
+		if !strings.Contains(out, "c5 was") || strings.Contains(out, "c6 was") || !strings.Contains(out, "... and 3 more") {
+			t.Errorf("%s:\n%s", f, out)
+		}
+	}
+	var b bytes.Buffer
+	_ = Render(&b, r, JSON, false)
+	var back Report
+	if err := json.Unmarshal(b.Bytes(), &back); err != nil || len(back.Findings[0].Details) != 8 {
+		t.Fatalf("JSON must keep all 8 details: %v", err)
 	}
 }

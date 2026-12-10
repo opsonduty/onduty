@@ -1,6 +1,7 @@
 package playbook
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -217,5 +218,23 @@ func TestEvaluateAllOrdersBySeverity(t *testing.T) {
 	got := EvaluateAll(pbs, all)
 	if len(got) != 2 || got[0].ID != "oom-kill" || got[1].ID != "systemd-failed" {
 		t.Fatalf("order: %v", got)
+	}
+}
+
+// TestAllMatchedRecordsAreDetailed: more matches than maxRecords used to be
+// dropped silently. Every match gets a detail line (the text reports cap
+// them visibly); evidence is still bounded.
+func TestAllMatchedRecordsAreDetailed(t *testing.T) {
+	var recs []map[string]any
+	for i := 1; i <= 8; i++ {
+		recs = append(recs, map[string]any{"source": "kernel", "process": fmt.Sprintf("p%d", i), "pid": "1", "count": 10 - i, "cgroup_limit": false, "in_container": false})
+	}
+	recs[7]["count"] = 0 // does not match
+	f := builtin(t, "oom-kill").Evaluate(facts("oom_kills", recs...))
+	if f == nil || len(f.Details) != 7 || len(f.Evidence) != maxRecords {
+		t.Fatalf("details %d, evidence %d", len(f.Details), len(f.Evidence))
+	}
+	if !strings.Contains(f.Details[6], "killed p7") {
+		t.Errorf("last detail: %s", f.Details[6])
 	}
 }

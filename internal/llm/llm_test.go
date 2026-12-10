@@ -269,3 +269,17 @@ func TestPromptCapsUnreadablePaths(t *testing.T) {
 		t.Fatalf("paths in prompt: %d", strings.Count(pr.User, "/var/log/app"))
 	}
 }
+
+// TestPromptCapsDetails: the prompt carries the first few detail lines and
+// a count, like the text reports.
+func TestPromptCapsDetails(t *testing.T) {
+	r := sampleReport()
+	r.Findings[0].Details = nil
+	for i := 1; i <= 9; i++ {
+		r.Findings[0].Details = append(r.Findings[0].Details, fmt.Sprintf("detail-%d", i))
+	}
+	pr := BuildPrompt(r, config.Mask{})
+	if !strings.Contains(pr.User, "detail-5") || strings.Contains(pr.User, "detail-6") || !strings.Contains(pr.User, "... and 4 more like these") {
+		t.Fatalf("prompt:\n%s", pr.User)
+	}
+}

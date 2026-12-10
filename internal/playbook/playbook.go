@@ -73,7 +73,9 @@ type Finding struct {
 	Evidence  []collect.Evidence `json:"evidence"`
 }
 
-// maxRecords bounds how many matched records feed one finding.
+// maxRecords bounds how many matched records give their evidence to one
+// finding. Every matched record still gets a line in Details (the terminal
+// and markdown reports show the first few and say how many more).
 const maxRecords = 5
 
 // Load parses and validates every *.yaml file in fsys.
@@ -236,9 +238,6 @@ func (pb *Playbook) Evaluate(facts collect.Facts) *Finding {
 		return nil
 	}
 	pb.sortRecords(matched)
-	if len(matched) > maxRecords {
-		matched = matched[:maxRecords]
-	}
 	worst := matched[0].Fields
 	f := &Finding{
 		ID: pb.ID, Title: pb.Title, Severity: pb.Severity,
@@ -252,11 +251,13 @@ func (pb *Playbook) Evaluate(facts collect.Facts) *Finding {
 			f.NextSteps = append(f.NextSteps, s)
 		}
 	}
-	for _, r := range matched {
+	for i, r := range matched {
 		if len(matched) > 1 {
 			f.Details = append(f.Details, render(pb.tFinding, r.Fields))
 		}
-		f.Evidence = append(f.Evidence, r.Evidence...)
+		if i < maxRecords {
+			f.Evidence = append(f.Evidence, r.Evidence...)
+		}
 		for _, c := range pb.critIf {
 			if c.eval(r.Fields) {
 				f.Severity = Critical

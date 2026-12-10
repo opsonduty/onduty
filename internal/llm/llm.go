@@ -105,8 +105,12 @@ func BuildPrompt(r *report.Report, opts config.Mask) Prompt {
 	for i, f := range r.Findings {
 		fmt.Fprintf(&b, "## Finding %d [%s] %s (%s)\n", i+1, f.Severity, f.Title, f.ID)
 		fmt.Fprintf(&b, "What: %s\n", f.Summary)
-		for _, d := range f.Details {
+		ds, more := report.ShownDetails(f.Details)
+		for _, d := range ds {
 			fmt.Fprintf(&b, "  - %s\n", d)
+		}
+		if more > 0 {
+			fmt.Fprintf(&b, "  - ... and %d more like these\n", more)
 		}
 		if f.RootCause != "" {
 			fmt.Fprintf(&b, "Playbook's likely cause: %s\n", f.RootCause)

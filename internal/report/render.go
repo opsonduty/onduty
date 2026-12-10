@@ -53,8 +53,12 @@ func markdown(r *Report) string {
 		fmt.Fprintf(&b, "## %d. [%s] %s\n\n", i+1, strings.ToUpper(string(f.Severity)), f.Title)
 		fmt.Fprintf(&b, "**What's wrong:** %s\n\n", f.Summary)
 		if len(f.Details) > 0 {
-			for _, d := range f.Details {
+			ds, more := ShownDetails(f.Details)
+			for _, d := range ds {
 				fmt.Fprintf(&b, "- %s\n", d)
+			}
+			if more > 0 {
+				fmt.Fprintf(&b, "- ... and %d more (all of them: `--format json`)\n", more)
 			}
 			b.WriteString("\n")
 		}
@@ -130,8 +134,12 @@ func terminal(r *Report, color bool) string {
 	for i, f := range r.Findings {
 		fmt.Fprintf(&b, "%s%d. %s%-8s%s %s%s\n", p.bold, i+1, sevColor(f.Severity), strings.ToUpper(string(f.Severity)), p.reset+p.bold, f.Title, p.reset)
 		fmt.Fprintf(&b, "   %s\n", f.Summary)
-		for _, d := range f.Details {
+		ds, more := ShownDetails(f.Details)
+		for _, d := range ds {
 			fmt.Fprintf(&b, "     - %s\n", d)
+		}
+		if more > 0 {
+			fmt.Fprintf(&b, "     ... and %d more (all of them: --format json)\n", more)
 		}
 		if f.RootCause != "" {
 			fmt.Fprintf(&b, "\n   %sLikely root cause%s\n%s\n", p.bold, p.reset, indent(f.RootCause, "   "))
@@ -173,6 +181,19 @@ func terminal(r *Report, color bool) string {
 }
 
 // visiblePaths caps a long path list for human output (JSON keeps all).
+// MaxDetails is how many of a finding's detail lines the terminal and
+// markdown reports (and the LLM prompt) show; JSON keeps them all.
+const MaxDetails = 5
+
+// ShownDetails returns the first MaxDetails detail lines and how many
+// more there are.
+func ShownDetails(ds []string) (shown []string, more int) {
+	if len(ds) <= MaxDetails {
+		return ds, 0
+	}
+	return ds[:MaxDetails], len(ds) - MaxDetails
+}
+
 func visiblePaths(ps []string) []string {
 	const max = 12
 	if len(ps) <= max {
