@@ -26,6 +26,15 @@ func TestSecretsAreMasked(t *testing.T) {
 		{"client_secret", "client_secret=abcDEF123", "abcDEF123"},
 		{"cli flag", "/usr/bin/app --password hunter22 --verbose", "hunter22"},
 		{"cli token flag", "worker --token=t0k3nvalue", "t0k3nvalue"},
+		{"secret-key flag", "minio server /data --secret-key S3CR3TKEY1", "S3CR3TKEY1"},
+		{"access-key flag", "minio server --access-key AKEYVALUE9 --secret-key x", "AKEYVALUE9"},
+		{"api_key flag", "exporter --api_key abcd1234efgh", "abcd1234efgh"},
+		{"requirepass flag", "redis-server *:6379 --requirepass r3disPw", "r3disPw"},
+		{"masterauth flag", "redis-server --masterauth m4sterPw", "m4sterPw"},
+		{"db-password flag", "app --db-password hunter33", "hunter33"},
+		{"client-secret flag", "oauth2-proxy --client-secret cl1entS3c", "cl1entS3c"},
+		{"auth flag", "redis-cli -h cache --auth r3disAuth ping", "r3disAuth"},
+		{"redis.conf requirepass", "bind 127.0.0.1\nrequirepass c0nfPw\nport 6379", "c0nfPw"},
 		{"mysql -p", "mysqldump -u root -pS3cretPw shop > /backup/shop.sql", "S3cretPw"},
 		{"url creds", "DATABASE_URL=postgres://app:Sup3rS3cret@db.internal:5432/app", "Sup3rS3cret"},
 		{"redis url", "connecting to redis://:r3dispw@cache:6379", "r3dispw"},
@@ -86,6 +95,8 @@ func TestNoFalsePositives(t *testing.T) {
 		"sshd[123]: Failed password for invalid user admin",
 		"systemd[1]: backup.service: Failed with result 'exit-code'.",
 		"kernel 6.1.0-18-amd64 version 999.1.2.3",
+		"rsync --bypass-cache /data --passive-ftp host",
+		"curl --compressed --author-mode x",
 	}
 	for _, s := range keep {
 		if out := New(Options{IPs: true, Emails: true}).Mask(s); out != s {

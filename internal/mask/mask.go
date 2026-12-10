@@ -64,6 +64,10 @@ func (m *Masker) Summary() string {
 	return strings.Join(parts, ", ")
 }
 
+// secretNames are key/flag names whose value is a secret. Shared by the
+// key=value and the --flag value rules, so the two cannot drift apart.
+const secretNames = `passw(?:or)?d|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credentials?|auth[_-]?key|requirepass|masterauth`
+
 var (
 	privateKeyRe = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`)
 	// scheme://user:password@host -> keep user, mask password.
@@ -83,9 +87,13 @@ var (
 		regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), // JWT
 	}
 	// key=value / key: value where the key names a secret.
-	kvSecretRe = regexp.MustCompile(`(?i)\b([A-Za-z0-9_.-]*(?:passw(?:or)?d|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credentials?|auth[_-]?key)[A-Za-z0-9_.-]*)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"']+)`)
-	// --password value, -p value style CLI flags.
-	flagSecretRe = regexp.MustCompile(`(?i)(--?(?:password|passwd|pass|token|secret|api-key|apikey)\s+)([^\s-][^\s]*)`)
+	kvSecretRe = regexp.MustCompile(`(?i)\b([A-Za-z0-9_.-]*(?:` + secretNames + `)[A-Za-z0-9_.-]*)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"']+)`)
+	// "--secret-key value" style CLI flags: the flag holds a secret name as a
+	// whole word ("--secret-key", "--api_key", "--requirepass"), so
+	// "--bypass" or "--passive" do not match. The value is the next word.
+	flagSecretRe = regexp.MustCompile(`(?i)(--?(?:[A-Za-z0-9]+[_-])*(?:` + secretNames + `|pass|auth)(?:[_-][A-Za-z0-9]+)*\s+)([^\s-][^\s]*)`)
+	// Redis-style config/CLI directives with a space before the value.
+	directiveSecretRe = regexp.MustCompile(`(?im)(^\s*(?:requirepass|masterauth)\s+)(\S+)`)
 	// mysql -pSECRET (no space).
 	mysqlPassRe = regexp.MustCompile(`(\bmysql(?:dump|admin)?\b[^\n]*?\s-p)([^\s]+)`)
 	emailRe     = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
@@ -120,6 +128,13 @@ func (m *Masker) Mask(s string) string {
 	})
 	s = flagSecretRe.ReplaceAllStringFunc(s, func(x string) string {
 		g := flagSecretRe.FindStringSubmatch(x)
+		if isPlaceholder(g[2]) {
+			return x
+		}
+		return g[1] + m.placeholder("SECRET", g[2])
+	})
+	s = directiveSecretRe.ReplaceAllStringFunc(s, func(x string) string {
+		g := directiveSecretRe.FindStringSubmatch(x)
 		if isPlaceholder(g[2]) {
 			return x
 		}
