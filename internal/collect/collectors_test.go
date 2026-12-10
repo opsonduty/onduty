@@ -262,3 +262,31 @@ func TestLoadUsesHostCPUs(t *testing.T) {
 		t.Fatalf("record: %v", r)
 	}
 }
+
+// TestServicesSystemdDaemonErrorWins: on a systemd host the unit journal
+// ends with systemd's own "Failed with result" / "Failed to start" lines,
+// after nginx's [emerg]. The [emerg] says why; it must be last_error.
+func TestServicesSystemdDaemonErrorWins(t *testing.T) {
+	journal := `2026-12-10T10:00:00+0000 web1 systemd[1]: Starting nginx.service - A high performance web server and a reverse proxy server...
+2026-12-10T10:00:00+0000 web1 nginx[812]: 2026/12/10 10:00:00 [emerg] 812#812: unknown directive "locaton" in /etc/nginx/sites-enabled/default:24
+2026-12-10T10:00:00+0000 web1 nginx[812]: nginx: configuration file /etc/nginx/nginx.conf test failed
+2026-12-10T10:00:00+0000 web1 systemd[1]: nginx.service: Control process exited, code=exited, status=1/FAILURE
+2026-12-10T10:00:00+0000 web1 systemd[1]: nginx.service: Failed with result 'exit-code'.
+2026-12-10T10:00:00+0000 web1 systemd[1]: Failed to start nginx.service - A high performance web server and a reverse proxy server.
+`
+	run := fakeRunner{
+		"systemctl is-enabled nginx.service":                           {Stdout: "enabled\n"},
+		"journalctl -u nginx.service -b --no-pager -o short-iso -n 20": {Stdout: journal},
+	}
+	env := testEnv(t, map[string]string{"/usr/sbin/nginx": "ELF", "/proc/1/comm": "systemd\n"}, run)
+	r := collectServices(context.Background(), env).Records[0].Fields
+	if !strings.Contains(r["last_error"].(string), `unknown directive "locaton"`) {
+		t.Errorf("last_error = %q", r["last_error"])
+	}
+	// With no daemon error at all, systemd's line is still better than nothing.
+	run["journalctl -u nginx.service -b --no-pager -o short-iso -n 20"] = Result{Stdout: "2026-12-10T10:00:00+0000 web1 systemd[1]: nginx.service: Failed with result 'timeout'.\n"}
+	r = collectServices(context.Background(), testEnv(t, map[string]string{"/usr/sbin/nginx": "ELF", "/proc/1/comm": "systemd\n"}, run)).Records[0].Fields
+	if !strings.Contains(r["last_error"].(string), "Failed with result 'timeout'") {
+		t.Errorf("fallback last_error = %q", r["last_error"])
+	}
+}

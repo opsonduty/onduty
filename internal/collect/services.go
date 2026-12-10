@@ -11,6 +11,10 @@ import (
 )
 
 // service describes a well-known daemon onduty knows how to check.
+// systemdLineRe marks journal lines written by systemd itself (PID 1 or a
+// user manager), not by the service.
+var systemdLineRe = regexp.MustCompile(`\ssystemd\[\d+\]:`)
+
 type service struct {
 	name     string
 	units    []string
@@ -113,7 +117,7 @@ func collectServices(ctx context.Context, env *Env) *Fact {
 		}
 
 		// Most recent serious errors: log files, then the unit journal.
-		var errLines, unreadable []string
+		var errLines, generic, unreadable []string
 		for _, lp := range s.logs {
 			b, err := env.Files.Tail(lp, 128<<10)
 			if errors.Is(err, fs.ErrPermission) {
@@ -141,17 +145,27 @@ func collectServices(ctx context.Context, env *Env) *Fact {
 				if lines := lastLines(jr.Stdout, 20); len(lines) > 0 && !strings.Contains(lines[0], "No entries") {
 					ev = append(ev, Evidence{Source: jr.Cmd, Excerpt: strings.Join(lines, "\n")})
 					for _, l := range lines {
-						if s.errRe.MatchString(l) || strings.Contains(l, "Failed") {
+						switch {
+						case s.errRe.MatchString(l) && !systemdLineRe.MatchString(l):
 							errLines = append(errLines, l)
+						case strings.Contains(l, "Failed"):
+							generic = append(generic, l)
 						}
 					}
 				}
 			}
 		}
+		// The daemon's own error says why; systemd's "Failed to start ..."
+		// and "Failed with result 'exit-code'" always come after it and
+		// only say that it failed. They are the last error only when the
+		// daemon logged none.
 		lastErr := ""
 		if len(errLines) > 0 {
 			lastErr = errLines[len(errLines)-1]
+		} else if len(generic) > 0 {
+			lastErr = generic[len(generic)-1]
 		}
+		errLines = append(errLines, generic...)
 		fields := map[string]any{
 			"name": s.name, "installed": true, "binary": installed, "running": running,
 			"pids": len(pids), "expected_running": expected, "unit": unit,
