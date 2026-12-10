@@ -60,14 +60,19 @@ root cause and nothing else (`exact: true`: an extra finding is a failure).
 | zombie-processes | ✅ | ✅ | ✅ | ✅ |
 | **score** | **23/23** | **23/23** | **23/23** | **23/23** |
 
-**As `nobody`** (`AS_USER=nobody bench/matrix.sh`; last run on the first 14 scenarios, before the blind-burned and wave-2 ones were added):
+**As `nobody`** (`AS_USER=nobody bench/matrix.sh`):
 
 | scenario | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
 |---|---|---|---|---|
+| blind-burned-mysql-too-many-connections | ✅ | ✅ | ✅ | ✅ |
+| blind-burned-php-fpm-exhausted | ❌ | ❌ | ❌ | ❌ |
+| blind-burned-port-conflict | ❌ | ❌ | ❌ | ❌ |
+| cron-silent-failure | ✅ | ✅ | ✅ | ✅ |
 | disk-filling | ✅ | ✅ | ✅ | ✅ |
 | disk-full-cert-expiring | ✅ | ✅ | ✅ | ✅ |
 | disk-full | ✅ | ✅ | ✅ | ✅ |
 | dns-resolver-broken | ✅ | ✅ | ✅ | ✅ |
+| fail2ban-banning-admin | ✅ | ✅ | ✅ | ✅ |
 | healthy | ✅ | ✅ | ✅ | ✅ |
 | mail-queue-stuck | ✅ | ✅ | ✅ | ✅ |
 | mysql-too-many-connections | ✅ | ✅ | ✅ | ✅ |
@@ -75,19 +80,34 @@ root cause and nothing else (`exact: true`: an extra finding is a failure).
 | oom-kill | ✅ | ✅ | ✅ | ✅ |
 | oom-took-nginx | ✅ | ✅ | ✅ | ✅ |
 | php-fpm-pool-exhausted | ✅ | ✅ | ✅ | ✅ |
+| pkg-manager-lock-stuck | ✅ | ✅ | ✅ | ✅ |
 | port-conflict | ❌ | ❌ | ❌ | ❌ |
 | runaway-cpu | ✅ | ✅ | ✅ | ✅ |
 | ssl-expiring | ✅ | ✅ | ✅ | ✅ |
-| **score** | **12/14** | **12/14** | **13/14** | **13/14** |
+| time-drift | ✅ | ✅ | ✅ | ✅ |
+| webroot-permissions | ✅ | ✅ | ✅ | ✅ |
+| zombie-processes | ✅ | ✅ | ✅ | ✅ |
+| **score** | **19/23** | **19/23** | **20/23** | **20/23** |
 
-The non-root misses are expected: on Debian/Ubuntu the nginx error log is
-readable only by root and `adm`, so onduty still reports nginx down but says it
-cannot see why (this also hides the "Address already in use" in port-conflict).
-On AlmaLinux/Rocky, port-conflict finds the conflict, but the port is held by
-a root process whose open files a non-root user cannot read (`ss -ltnp` has the
-same limit), so onduty says it cannot name the holder without root. Every
-report lists what it could not see under "Limited visibility". As non-root, the kernel log is also unavailable (`dmesg` is
-restricted), so OOM kills are found through cgroup counters, without process names.
+The non-root misses are expected, and each report says what it could not
+see under "Limited visibility":
+
+- **nginx-crashed** (Debian/Ubuntu): the nginx error log is readable only by
+  root and `adm`, so onduty reports nginx down but cannot see why.
+- **port-conflict, blind-burned-port-conflict**: the port is held by a root
+  process whose open files a non-root user cannot read (`ss -ltnp` has the
+  same limit), so onduty cannot name the holder. On Debian/Ubuntu the
+  unreadable error log also hides the "Address already in use".
+- **blind-burned-php-fpm-exhausted**: the full pool is found, but the PHP-FPM
+  slow log is root-only, so the slow script is not named.
+
+As non-root the kernel log is also unavailable (`dmesg` is restricted), so
+OOM kills are found through cgroup counters, without process names.
+
+Both tables are from the same code (after the module rename). The OOM
+scenarios occasionally get their whole container OOM-killed before onduty
+runs (exit 137, "never became ready"); three such cells were rerun and
+passed. That is a bench harness flake, not a detection miss.
 
 ### Blind holdout: 10/12 on 4 distros
 
