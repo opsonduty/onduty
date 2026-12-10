@@ -1,0 +1,4 @@
+# The www pool is out of workers: every one is stuck on a slow report page.
+finding: php-fpm-pool-exhausted
+keywords: ["max_children"]
+exact: true

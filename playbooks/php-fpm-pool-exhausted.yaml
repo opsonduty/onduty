@@ -1,0 +1,24 @@
+id: php-fpm-pool-exhausted
+title: PHP-FPM pool out of workers (pm.max_children reached)
+severity: critical
+fact: php_fpm
+# PHP-FPM itself warns when a pool hits pm.max_children; or every worker of
+# a dynamic/ondemand pool is in use right now. A static pool always runs
+# max_children workers, so "all running" alone means nothing there.
+any:
+  - max_children_hits > 0
+  - saturated == true
+order_by: -max_children_hits
+finding: >-
+  PHP-FPM pool {{.pool}} {{if .max_children_hits}}reached pm.max_children ({{.max_children}}) {{.max_children_hits}}
+  time(s) in the last 24h{{else}}has all {{.max_children}} workers (pm.max_children) busy{{end}}
+  {{- if .workers}}; {{.workers}} worker(s) running now{{end}}
+root_cause: >-
+  Every worker in pool {{.pool}} is busy, so new PHP requests wait in the listen queue and the web
+  server answers 502/504 (or "Resource temporarily unavailable" on the socket). Either requests got
+  slower (a slow database or external API, a locked session file, a heavy page being hit by bots)
+  and hold workers longer, or traffic outgrew pm.max_children = {{.max_children}}.
+next_steps:
+  - "What are the workers doing and for how long: ps -eo pid,etime,pcpu,rss,args | grep 'php-fpm: pool {{.pool}}'. To see the slow scripts, set request_slowlog_timeout = 5s and slowlog in {{if .config}}{{.config}}{{else}}the pool config{{end}}"
+  - "Check what made requests slow before adding workers: the web server access log for hot URLs/bots, and the database (SHOW FULL PROCESSLIST)"
+  - "If it is real load, size pm.max_children to memory: (RAM for PHP) / (average worker RSS), then reload PHP-FPM"

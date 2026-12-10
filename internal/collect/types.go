@@ -151,6 +151,7 @@ func Default() []Collector {
 		{"services", collectServices},
 		{"certs", collectCerts},
 		{"mysql", collectMySQL},
+		{"php_fpm", collectPHPFPM},
 	}
 }
 

@@ -14,7 +14,7 @@ import (
 var ErrPathNotAllowed = errors.New("path not on the read-only allow-list")
 
 // Paths collectors may read.
-var readPrefixes = []string{"/proc", "/sys/fs/cgroup", "/etc", "/var/log", "/usr/lib/os-release"}
+var readPrefixes = []string{"/proc", "/sys/fs/cgroup", "/etc", "/var/log", "/usr/lib/os-release", "/usr/local/etc/php-fpm.d", "/usr/local/etc/php-fpm.conf"}
 
 // Extra paths collectors may stat (existence checks only, never read).
 var statPrefixes = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/libexec"}
