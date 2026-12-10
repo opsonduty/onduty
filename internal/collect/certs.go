@@ -120,10 +120,12 @@ func collectCerts(_ context.Context, env *Env) *Fact {
 				"path": r.path, "subject": c.Subject.CommonName, "names": strings.Join(names, ", "),
 				"issuer": c.Issuer.CommonName, "not_after": c.NotAfter.UTC().Format(time.RFC3339),
 				"not_after_date": c.NotAfter.UTC().Format("2006-01-02"),
-				"days_left":      int(math.Floor(left)),
-				"expired":        left < 0,
-				"self_signed":    c.Subject.String() == c.Issuer.String(),
-				"referenced_by":  r.from,
+				// Rounded like the evidence's %.1f, so the headline and the
+				// evidence agree (2.99 days is "3 days", not "2 days").
+				"days_left":     int(math.Round(left)),
+				"expired":       left < 0,
+				"self_signed":   c.Subject.String() == c.Issuer.String(),
+				"referenced_by": r.from,
 			},
 			ev: Evidence{Source: r.path, Excerpt: fmt.Sprintf("subject=CN=%s\nissuer=CN=%s\nnotAfter=%s (%.1f days from now)\nreferenced by %s",
 				c.Subject.CommonName, c.Issuer.CommonName, c.NotAfter.UTC().Format(time.RFC1123), left, r.from)},

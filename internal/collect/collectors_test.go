@@ -218,8 +218,36 @@ func TestCertsFromNginxConfig(t *testing.T) {
 		t.Fatalf("got %d records (note %q)", len(f.Records), f.Note)
 	}
 	r := f.Records[0].Fields
-	if r["names"] != "shop.example.test" || r["days_left"] != 2 || r["path"] != "/etc/ssl/shop/fullchain.pem" {
+	if r["names"] != "shop.example.test" || r["days_left"] != 3 || r["path"] != "/etc/ssl/shop/fullchain.pem" {
 		t.Errorf("record: %v", r)
+	}
+}
+
+// TestCertDaysMatchEvidence: a certificate 2.99 days from expiry was
+// headlined "expires in 2 days" while its evidence said "3.0 days from now".
+func TestCertDaysMatchEvidence(t *testing.T) {
+	for _, c := range []struct {
+		left time.Duration
+		days int
+		ev   string
+	}{
+		{71*time.Hour + 50*time.Minute, 3, "(3.0 days from now)"},
+		{61 * time.Hour, 3, "(2.5 days from now)"},
+		{59 * time.Hour, 2, "(2.5 days from now)"},
+		{10 * time.Hour, 0, "(0.4 days from now)"},
+	} {
+		env := testEnv(t, map[string]string{
+			"/etc/nginx/conf.d/shop.conf": "server {\n  ssl_certificate /etc/ssl/shop/fullchain.pem;\n}\n",
+			"/etc/ssl/shop/fullchain.pem": selfSigned(t, "shop.example.test", testNow().Add(c.left)),
+		}, nil)
+		f := collectCerts(context.Background(), env)
+		if len(f.Records) != 1 {
+			t.Fatalf("%v: got %d records (note %q)", c.left, len(f.Records), f.Note)
+		}
+		rec := f.Records[0]
+		if rec.Fields["days_left"] != c.days || !strings.Contains(rec.Evidence[0].Excerpt, c.ev) {
+			t.Errorf("%v: days_left %v, evidence %q; want %d and %s", c.left, rec.Fields["days_left"], rec.Evidence[0].Excerpt, c.days, c.ev)
+		}
 	}
 }
 
