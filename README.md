@@ -107,6 +107,9 @@ Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
   credentials, the hostname and (optionally) IPs and emails are replaced with
   stable placeholders.
 - **Optional LLM.** Without a key, or with `--no-llm`, the report is complete.
+- **Works on minimal boxes.** If the system has no CA certificates, onduty
+  falls back to a bundled copy of Mozilla's root CAs for the LLM call; a
+  system CA store always takes precedence.
 
 ## Playbooks
 

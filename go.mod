@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/spf13/cobra v1.10.2
+	golang.org/x/crypto/x509roots/fallback v0.0.0-20261209163907-f33c338f61b1
 	gopkg.in/yaml.v3 v3.0.1
 )
 

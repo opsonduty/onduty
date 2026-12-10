@@ -206,6 +206,24 @@ func TestRetries(t *testing.T) {
 	}
 }
 
+func TestCertificateErrorsAreNotRetried(t *testing.T) {
+	// httptest's TLS server uses a self-signed cert the client does not trust.
+	calls := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
+	defer srv.Close()
+	p := NewAnthropic("k", "", 0)
+	p.BaseURL = srv.URL
+	slept := 0
+	p.Sleep = func(context.Context, time.Duration) error { slept++; return nil }
+	_, err := p.Complete(context.Background(), "s", "u")
+	if err == nil || !strings.Contains(err.Error(), "certificate") {
+		t.Fatalf("err = %v", err)
+	}
+	if slept != 0 || calls != 0 {
+		t.Fatalf("certificate failure was retried (slept %d times, %d requests reached the server)", slept, calls)
+	}
+}
+
 func TestNewWithoutKey(t *testing.T) {
 	if _, err := New(config.LLM{Provider: "anthropic"}); !errors.Is(err, ErrNoCredentials) {
 		t.Fatalf("err = %v", err)

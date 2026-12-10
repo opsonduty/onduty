@@ -3,6 +3,8 @@ package llm
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -208,7 +210,7 @@ func (a *Anthropic) call(ctx context.Context, model, system, user string) (*msgR
 		lastErr = err
 		var apiErr *APIError
 		transient := errors.As(err, &apiErr) && retryable(apiErr.Status) ||
-			!errors.As(err, &apiErr) && ctx.Err() == nil // network error
+			!errors.As(err, &apiErr) && ctx.Err() == nil && !isCertError(err) // network error
 		if !transient || attempt == a.MaxRetries {
 			break
 		}
@@ -255,6 +257,15 @@ func (a *Anthropic) once(ctx context.Context, body []byte) (*msgResponse, time.D
 		return nil, 0, fmt.Errorf("anthropic: bad response JSON: %w", err)
 	}
 	return &mr, 0, nil
+}
+
+// isCertError reports TLS certificate failures: retrying cannot fix them.
+func isCertError(err error) bool {
+	var verr *tls.CertificateVerificationError
+	var uerr x509.UnknownAuthorityError
+	var herr x509.HostnameError
+	var cerr x509.CertificateInvalidError
+	return errors.As(err, &verr) || errors.As(err, &uerr) || errors.As(err, &herr) || errors.As(err, &cerr)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
