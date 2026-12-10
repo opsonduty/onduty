@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +18,7 @@ type service struct {
 	binaries []string
 	logs     []string
 	errRe    *regexp.Regexp
+	ports    []int // default listening ports, when an error names none
 }
 
 var services = []service{
@@ -25,18 +27,21 @@ var services = []service{
 		binaries: []string{"/usr/sbin/nginx"},
 		logs:     []string{"/var/log/nginx/error.log"},
 		errRe:    regexp.MustCompile(`\[(emerg|alert|crit)\]`),
+		ports:    []int{80, 443},
 	},
 	{
 		name: "apache", units: []string{"apache2.service", "httpd.service"}, procs: []string{"apache2", "httpd"},
 		binaries: []string{"/usr/sbin/apache2", "/usr/sbin/httpd"},
 		logs:     []string{"/var/log/apache2/error.log", "/var/log/httpd/error_log"},
 		errRe:    regexp.MustCompile(`\[(\w+:)?(emerg|alert|crit)\]|AH00(015|072|526|558)`),
+		ports:    []int{80, 443},
 	},
 	{
 		name: "mysql", units: []string{"mysql.service", "mariadb.service", "mysqld.service"}, procs: []string{"mysqld", "mariadbd"},
-		binaries: []string{"/usr/sbin/mysqld", "/usr/sbin/mariadbd"},
+		binaries: []string{"/usr/sbin/mysqld", "/usr/sbin/mariadbd", "/usr/libexec/mysqld", "/usr/libexec/mariadbd"},
 		logs:     []string{"/var/log/mysql/error.log", "/var/log/mariadb/mariadb.log", "/var/log/mysqld.log"},
 		errRe:    regexp.MustCompile(`\[ERROR\]`),
+		ports:    []int{3306},
 	},
 }
 
@@ -147,12 +152,67 @@ func collectServices(ctx context.Context, env *Env) *Fact {
 		if len(errLines) > 0 {
 			lastErr = errLines[len(errLines)-1]
 		}
-		f.add(map[string]any{
+		fields := map[string]any{
 			"name": s.name, "installed": true, "binary": installed, "running": running,
 			"pids": len(pids), "expected_running": expected, "unit": unit,
 			"last_error": lastErr, "error_count": len(errLines),
 			"unreadable_logs": strings.Join(unreadable, ", "),
-		}, ev...)
+		}
+		// "Address already in use": name whoever holds the port.
+		if !running {
+			if port, ok := conflictPort(errLines, s.ports); ok {
+				fields["port"] = port
+				if holder, hev := portHolder(env, port); hev != nil {
+					fields["port_holder"] = holder
+					ev = append(ev, *hev)
+				}
+			}
+		}
+		f.add(fields, ev...)
 	}
 	return f
+}
+
+var (
+	inUseRe    = regexp.MustCompile(`(?i)address already in use|EADDRINUSE`)
+	addrPortRe = regexp.MustCompile(`(?:\]|[0-9]|\*):([0-9]{1,5})\b`)
+	portWordRe = regexp.MustCompile(`(?i)\bport:?\s+([0-9]{1,5})\b`)
+)
+
+// conflictPort finds the port named by the most recent "Address already in
+// use" error (nginx: bind() to 0.0.0.0:80 failed; apache: could not bind to
+// address [::]:80; mysqld: ... running on port: 3306). It falls back to the
+// service's first default port when the error names none.
+func conflictPort(errLines []string, defaults []int) (int, bool) {
+	at := -1
+	for i, l := range errLines {
+		if inUseRe.MatchString(l) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return 0, false
+	}
+	try := func(l string) (int, bool) {
+		for _, re := range []*regexp.Regexp{addrPortRe, portWordRe} {
+			if m := re.FindStringSubmatch(l); m != nil {
+				if p, err := strconv.Atoi(m[1]); err == nil && p > 0 && p < 65536 {
+					return p, true
+				}
+			}
+		}
+		return 0, false
+	}
+	if p, ok := try(errLines[at]); ok {
+		return p, true
+	}
+	for _, l := range errLines[at:] { // mysqld names the port on a later line
+		if p, ok := try(l); ok {
+			return p, true
+		}
+	}
+	if len(defaults) > 0 {
+		return defaults[0], true
+	}
+	return 0, false
 }

@@ -17,7 +17,7 @@ var ErrPathNotAllowed = errors.New("path not on the read-only allow-list")
 var readPrefixes = []string{"/proc", "/sys/fs/cgroup", "/etc", "/var/log", "/usr/lib/os-release"}
 
 // Extra paths collectors may stat (existence checks only, never read).
-var statPrefixes = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}
+var statPrefixes = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/libexec"}
 
 // Paths that are never read even though their prefix is allowed: they hold
 // secrets onduty has no business looking at.
@@ -171,4 +171,80 @@ func (r *FileReader) Exists(p string) bool {
 	}
 	_, err = os.Stat(real)
 	return err == nil
+}
+
+// Readlink returns the target of the symlink p itself (never following it),
+// e.g. /proc/<pid>/fd/<n> -> "socket:[1234]" or "/data/app.log".
+func (r *FileReader) Readlink(p string) (string, error) {
+	if err := CheckPath(p, readPrefixes); err != nil {
+		return "", err
+	}
+	t, err := os.Readlink(filepath.Join(r.Root, filepath.Clean(p)))
+	r.Vis.deniedIfPermission(filepath.Clean(p), err)
+	return t, err
+}
+
+// StatFD stats the file an open descriptor (/proc/<pid>/fd/<n>) points to,
+// even if it was deleted. Metadata only: the file is never opened.
+func (r *FileReader) StatFD(p string) (fs.FileInfo, error) {
+	c := filepath.Clean(p)
+	if ok, _ := filepath.Match("/proc/*/fd/*", c); !ok {
+		return nil, fmt.Errorf("%w: %s is not /proc/<pid>/fd/<n>", ErrPathNotAllowed, p)
+	}
+	return os.Stat(filepath.Join(r.Root, c))
+}
+
+// StatMeta lstats any absolute path. Metadata only (size, times, device).
+func (r *FileReader) StatMeta(p string) (fs.FileInfo, error) {
+	if !filepath.IsAbs(p) {
+		return nil, fmt.Errorf("%w: %q is not absolute", ErrPathNotAllowed, p)
+	}
+	st, err := os.Lstat(filepath.Join(r.Root, filepath.Clean(p)))
+	r.Vis.deniedIfPermission(filepath.Clean(p), err)
+	return st, err
+}
+
+// ErrWalkBudget is returned by WalkMeta when it stopped early.
+var ErrWalkBudget = errors.New("walk budget exhausted")
+
+// WalkMeta visits regular files under dir with their metadata (like
+// find -xdev -type f), without reading any file content, following no
+// symlinks and staying on dir's device. It stops after maxEntries entries
+// or at the context deadline. Unreadable directories are skipped.
+func (r *FileReader) WalkMeta(dir string, maxEntries int, deadline func() bool, fn func(p string, info fs.FileInfo)) error {
+	root, err := r.StatMeta(dir)
+	if err != nil {
+		return err
+	}
+	dev, _ := devOf(root)
+	n := 0
+	base := filepath.Join(r.Root, filepath.Clean(dir))
+	return filepath.WalkDir(base, func(full string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		n++
+		if n > maxEntries || (deadline != nil && n%256 == 0 && deadline()) {
+			return ErrWalkBudget
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if dd, ok := devOf(info); ok && dd != dev {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		logical := "/" + strings.TrimPrefix(strings.TrimPrefix(full, r.Root), "/")
+		fn(filepath.Clean(logical), info)
+		return nil
+	})
 }

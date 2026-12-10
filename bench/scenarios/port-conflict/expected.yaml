@@ -1,0 +1,4 @@
+# nginx is down: port 80 is already taken by apache, which must be named.
+finding: service-down
+keywords: ["apache2 (pid", "httpd (pid"]
+exact: true

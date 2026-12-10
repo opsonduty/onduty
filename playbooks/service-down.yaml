@@ -7,15 +7,21 @@ when:
   - expected_running == true
 finding: >-
   {{.name}} is installed ({{.binary}}) but not running{{if .last_error}}. Last error: {{.last_error}}{{end}}
+  {{- if .port_holder}}. Port {{.port}} is held by {{.port_holder}}{{end}}
 root_cause: >-
-  {{if .last_error}}{{.name}} failed to start or crashed. The most recent serious log entry is:
+  {{if .port_holder}}{{.name}} cannot bind port {{.port}} because another process already listens on it:
+  {{.port_holder}}. Two services are configured for the same port (often a second web server installed
+  by a panel or package, or an old instance that never exited).
+  {{- else if .last_error}}{{.name}} failed to start or crashed. The most recent serious log entry is:
   {{.last_error}}{{else if .unreadable_logs}}{{.name}} is not running. Its log ({{.unreadable_logs}}) could not
   be read with the current permissions, so the reason is unknown: run onduty as root to see it.
   {{- else}}{{.name}} is not running and logged no error; it may have been stopped by
   hand, killed (see OOM findings) or never started after a reboot.{{end}}
 next_steps:
   - >-
-    {{if eq .name "nginx"}}Validate the config: sudo nginx -t
+    {{if .port_holder}}Confirm who owns the port: sudo ss -ltnp 'sport = :{{.port}}'. Decide which service should
+    serve it, then stop/disable the other one or move one of them to another port
+    {{- else if eq .name "nginx"}}Validate the config: sudo nginx -t
     {{- else if eq .name "apache"}}Validate the config: sudo apachectl configtest
     {{- else}}Read the error log for the first error since the last start{{end}}
   - "{{if .unit}}Read why it stopped: journalctl -u {{.unit}} -b -n 50{{else}}Check how it is started on this box (init script, supervisor, container entrypoint){{end}}"
