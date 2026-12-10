@@ -27,6 +27,8 @@ Each scenario in `bench/scenarios/` is a container that breaks itself (or, for
 `healthy`, doesn't); onduty runs inside it with `--no-llm` and must name every
 root cause and nothing else (`exact: true`: an extra finding is a failure).
 
+**As root:**
+
 | scenario | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
 |---|---|---|---|---|
 | disk-full-cert-expiring | ✅ | ✅ | ✅ | ✅ |
@@ -39,8 +41,29 @@ root cause and nothing else (`exact: true`: an extra finding is a failure).
 | ssl-expiring | ✅ | ✅ | ✅ | ✅ |
 | **score** | **8/8** | **8/8** | **8/8** | **8/8** |
 
+**As `nobody`** (`AS_USER=nobody bench/matrix.sh`):
+
+| scenario | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
+|---|---|---|---|---|
+| disk-full-cert-expiring | ✅ | ✅ | ✅ | ✅ |
+| disk-full | ✅ | ✅ | ✅ | ✅ |
+| healthy | ✅ | ✅ | ✅ | ✅ |
+| nginx-crashed | ❌ | ❌ | ✅ | ✅ |
+| oom-kill | ✅ | ✅ | ✅ | ✅ |
+| oom-took-nginx | ✅ | ✅ | ✅ | ✅ |
+| runaway-cpu | ✅ | ✅ | ✅ | ✅ |
+| ssl-expiring | ✅ | ✅ | ✅ | ✅ |
+| **score** | **7/8** | **7/8** | **8/8** | **8/8** |
+
+The non-root misses are expected: on Debian/Ubuntu the nginx error log is
+readable only by root and `adm`, so onduty still reports nginx down but says it
+cannot see why. Every report lists what it could not see under "Limited
+visibility". As non-root, the kernel log is also unavailable (`dmesg` is
+restricted), so OOM kills are found through cgroup counters, without process names.
+
 `bench/run.sh` runs one distro (`DISTRO=almalinux:9`), `bench/matrix.sh` all of
-them. Needs Docker.
+them. Needs Docker. Do not run two benchmarks at once: they share container
+names and `bench/out/`.
 
 ## Usage
 
