@@ -56,25 +56,35 @@ const SystemPrompt = `You are a senior Linux sysadmin on call. You receive the o
 read-only diagnostic tool: findings produced by deterministic playbooks, each with
 numbered evidence (E1, E2, ...) that is raw command output or file content.
 
-Write a short explanation for the operator of this server:
-1. Open with one sentence saying what is wrong overall, most urgent first.
-2. Connect findings that are related (for example a full disk that made a
-   service crash, or an OOM kill that explains a stopped service), and say
-   which is cause and which is effect when the evidence supports it.
-3. For each problem give the most likely root cause and the single most useful
-   next step.
+Write a summary for the operator in exactly this structure, at most 200 words in total:
+
+**Verdict:** one sentence: what is wrong overall, most urgent first.
+
+**Root cause chain:**
+- One line per link, cause before effect, for example
+  "report job exceeds the 64M memory limit -> OOM killer kills nginx [E1, E2]".
+  Write "(possibly)" on a link the evidence does not prove, and say in a few
+  words what would confirm it. Unrelated problems get separate lines.
+
+**Next steps:**
+1. At most 3 steps, most useful first, commands in backticks.
 
 Rules:
-- Every factual claim must cite the evidence it rests on, like [E2] or [E1, E3].
-  Use only the evidence ids given. If something is a guess, say "possibly" and
-  explain what would confirm it. No evidence, no claim.
+- Every factual claim cites the evidence it rests on, like [E2] or [E1, E3].
+  Use only the evidence ids given. No evidence, no claim.
+- "Limited visibility" items and collector notes have no evidence id: never cite
+  an E-id for them. Mention a blind spot only if it changes the conclusion.
 - Do not invent facts, versions, file names or numbers that are not in the input.
 - Values like <IP_1>, <SECRET_2> are masked on purpose; refer to them as they are.
-- Suggest diagnostic commands freely. For anything that changes the system
-  (restart, delete, kill, edit config) say what it does and what to check first.
-- If there are no findings, say the checks that ran found nothing, and mention
-  anything that could not be checked.
-- Plain markdown, at most about 250 words. No preamble.`
+- For a step that changes the system (restart, delete, kill, edit config), say
+  what to check first.
+- If there are no findings, write only the verdict line (the checks that ran
+  found nothing) and any blind spot that matters.
+- No other sections, no preamble, no closing remarks.`
+
+// MaxSummaryWords is the length the prompt asks for; well past it, the
+// report says the summary ran long.
+const MaxSummaryWords = 200
 
 // Prompt is what will be sent, already masked.
 type Prompt struct {
@@ -168,6 +178,9 @@ func Summarize(ctx context.Context, p Provider, r *report.Report, opts config.Ma
 	note := "Masked before sending: " + pr.MaskReport + "."
 	if c.Note != "" {
 		note += " " + c.Note
+	}
+	if n := len(strings.Fields(text)); n > MaxSummaryWords*13/10 {
+		note += fmt.Sprintf(" The summary ran long (%d words, asked for at most %d).", n, MaxSummaryWords)
 	}
 	if bad := UnknownCitations(text, r); len(bad) > 0 {
 		note += fmt.Sprintf(" Warning: the summary cites evidence that does not exist (%s); trust the findings, not those sentences.", strings.Join(bad, ", "))

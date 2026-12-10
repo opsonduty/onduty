@@ -60,6 +60,27 @@ func TestPromptStatesWhoRanAndUncitableLimits(t *testing.T) {
 	}
 }
 
+func TestSystemPromptStructure(t *testing.T) {
+	for _, want := range []string{"at most 200 words", "**Verdict:**", "**Root cause chain:**", "**Next steps:**", "At most 3 steps", "never cite\n  an E-id"} {
+		if !strings.Contains(SystemPrompt, want) {
+			t.Errorf("system prompt lacks %q", want)
+		}
+	}
+}
+
+func TestLongSummaryIsNoted(t *testing.T) {
+	long := strings.Repeat("word ", 300) + "[E1]"
+	f := newFake(t, reply{200, `{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"` + long + `"}],"stop_reason":"end_turn"}`, nil})
+	p, _ := f.provider("")
+	_, note, err := Summarize(context.Background(), p, sampleReport(), config.Mask{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(note, "ran long (301 words, asked for at most 200)") {
+		t.Fatalf("note: %s", note)
+	}
+}
+
 func TestUnknownCitations(t *testing.T) {
 	r := sampleReport()
 	if bad := UnknownCitations("mysql is down [E1]; see also [E2, E7] and E9 outside brackets", r); len(bad) != 1 || bad[0] != "E7" {
