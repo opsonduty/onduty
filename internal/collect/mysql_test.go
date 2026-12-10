@@ -16,13 +16,13 @@ func TestMySQLTooManyConnections(t *testing.T) {
 		// the client side of a local connection (remote port 3306) is not a server connection
 		"   5: 0100007F:A000 0100007F:0CEA 01 00000000:00000000 00:00000000 00000000     0        0 2000 1\n"
 	env := testEnv(t, map[string]string{
-		"/usr/sbin/mariadbd": "ELF",
-		"/proc/40/comm":      "mariadbd\n",
-		"/proc/40/cmdline":   "/usr/sbin/mariadbd\x00--user=mysql\x00",
-		"/proc/net/tcp":      tcp,
-		"/etc/mysql/my.cnf":  "[client]\nmax_connections = 9999\n[mysqld]\nmax_connections = 500\n",
+		"/usr/sbin/mariadbd":                      "ELF",
+		"/proc/40/comm":                           "mariadbd\n",
+		"/proc/40/cmdline":                        "/usr/sbin/mariadbd\x00--user=mysql\x00",
+		"/proc/net/tcp":                           tcp,
+		"/etc/mysql/my.cnf":                       "[client]\nmax_connections = 9999\n[mysqld]\nmax_connections = 500\n",
 		"/etc/mysql/mariadb.conf.d/60-tuning.cnf": "[mariadb]\nmax-connections=3 # tiny\n",
-		"/var/log/app.log": "2026-12-10T10:00:00 shop: ok\n2026-12-10T10:00:01 shop: ERROR 1040 (HY000): Too many connections\n",
+		"/var/log/app.log":                        "2026-12-10T10:00:00 shop: ok\n2026-12-10T10:00:01 shop: ERROR 1040 (HY000): Too many connections\n",
 	}, nil)
 	f := collectMySQL(context.Background(), env)
 	if len(f.Records) != 1 {
