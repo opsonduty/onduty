@@ -153,12 +153,12 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 	fields := map[string]any{}
 	var ev []Evidence
 	b, err := env.Files.ReadFile("/etc/resolv.conf")
-	var servers []string
+	var servers []string // as written, with any %zone (fe80::1%eth0): the probe needs it
 	switch {
 	case err == nil:
 		for _, l := range strings.Split(string(b), "\n") {
-			if fs := strings.Fields(l); len(fs) >= 2 && fs[0] == "nameserver" && net.ParseIP(strings.SplitN(fs[1], "%", 2)[0]) != nil {
-				servers = append(servers, strings.SplitN(fs[1], "%", 2)[0])
+			if fs := strings.Fields(l); len(fs) >= 2 && fs[0] == "nameserver" && net.ParseIP(stripZone(fs[1])) != nil {
+				servers = append(servers, fs[1])
 			}
 		}
 	case errors.Is(err, ErrPathNotAllowed):
@@ -189,7 +189,7 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 	results := make([]nsResult, len(servers))
 	var wg sync.WaitGroup
 	for i, s := range servers {
-		ip := net.ParseIP(s)
+		ip := net.ParseIP(stripZone(s))
 		results[i].server = s
 		if ip.IsLoopback() && !udpListening(env, ip) {
 			results[i].status, results[i].detail = "failed", "nothing listens on "+net.JoinHostPort(s, "53")+" (local resolver not running)"
@@ -201,7 +201,7 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 			fields["offline"] = true
 			continue
 		}
-		if !ip.IsLoopback() && !hasDefault && !inNets(ip, nets) {
+		if !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !hasDefault && !inNets(ip, nets) {
 			results[i].status, results[i].detail = "skipped", "no route to it (the network is down, not DNS)"
 			continue
 		}
@@ -267,3 +267,6 @@ func stripComments(s string) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// stripZone drops an IPv6 zone ("fe80::1%eth0" -> "fe80::1").
+func stripZone(s string) string { return strings.SplitN(s, "%", 2)[0] }

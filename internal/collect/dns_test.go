@@ -127,3 +127,18 @@ func TestDNSResolvConfOutsideAllowList(t *testing.T) {
 		}
 	}
 }
+
+// TestDNSLinkLocalZoneKept: "nameserver fe80::1%eth0" must be queried with
+// its zone, or the dial fails and a working resolver looks dead.
+func TestDNSLinkLocalZoneKept(t *testing.T) {
+	env := testEnv(t, map[string]string{"/etc/resolv.conf": "nameserver fe80::1%eth0\n"}, nil)
+	var got string
+	env.DNSProbe = func(_ context.Context, s string) error { got = s; return nil }
+	r := collectDNS(context.Background(), env).Records[0].Fields
+	if got != "fe80::1%eth0" || r["ok_count"] != 1 {
+		t.Fatalf("probed %q, record %v", got, r)
+	}
+	if a := net.JoinHostPort(got, "53"); a != "[fe80::1%eth0]:53" {
+		t.Errorf("dial address %s", a)
+	}
+}
