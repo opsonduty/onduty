@@ -135,7 +135,14 @@ func collectCerts(_ context.Context, env *Env) *Fact {
 		f.add(r.fields, r.ev)
 	}
 	if len(problems) > 0 {
+		// Unchecked certificates must show in every output, or "no
+		// finding" reads as "TLS is fine". A note on an ok fact is shown
+		// nowhere, so: a visibility limit, and unavailable if none was read.
 		f.Note = "could not read: " + strings.Join(problems, "; ")
+		env.vis().limit(fmt.Sprintf("certs: %d certificate(s) not checked for expiry: %s", len(problems), truncate(strings.Join(problems, "; "), 400)))
+		if len(rows) == 0 {
+			return f.unavailable("%s", f.Note)
+		}
 	}
 	return f
 }

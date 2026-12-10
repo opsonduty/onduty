@@ -316,3 +316,20 @@ func TestOOMOldKernelFormat(t *testing.T) {
 		t.Errorf("new-format kill: %+v", ev[2])
 	}
 }
+
+// TestCertsUnreadableAreNotChecked: a certificate outside the read
+// allow-list (/opt here) must be reported as not checked, not silently
+// skipped while the fact says ok.
+func TestCertsUnreadableAreNotChecked(t *testing.T) {
+	env := testEnv(t, map[string]string{
+		"/etc/nginx/conf.d/shop.conf": "server {\n  ssl_certificate /opt/bitnami/certs/server.crt;\n}\n",
+	}, nil)
+	env.Vis = NewVisibility()
+	f := collectCerts(context.Background(), env)
+	if f.Status != StatusUnavailable || !strings.Contains(f.Note, "/opt/bitnami/certs/server.crt") {
+		t.Errorf("fact: %+v", f)
+	}
+	if _, limits := env.Vis.Snapshot(); len(limits) != 1 || !strings.Contains(limits[0], "1 certificate(s) not checked") {
+		t.Errorf("limits: %v", limits)
+	}
+}
