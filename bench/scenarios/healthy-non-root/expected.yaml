@@ -1,0 +1,3 @@
+# Healthy, run as nobody: root-only jobs and logs are unknown, not broken.
+expect: []
+exact: true

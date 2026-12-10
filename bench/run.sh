@@ -9,6 +9,10 @@
 #   DISTRO=almalinux:9 bench/run.sh   # base image (default debian:12)
 #   AS_USER=nobody bench/run.sh       # run onduty as this user inside the container
 #
+# A scenario directory may hold docker.flags (extra docker run flags),
+# docker.network (run on a user-defined network) and run.user (always run
+# onduty as this user).
+#
 # Runs are parallel-safe: each has a RUN_ID (default: timestamp + PID) that
 # prefixes its container names and gives it its own output directory,
 # bench/out/run-<RUN_ID>/ (binaries, reports, logs); bench/out/latest points
@@ -40,6 +44,7 @@ PREFIX="onduty-bench-$RUN_ID"
 cleanup() {
   [ "${KEEP:-0}" = 1 ] && return
   docker ps -aq --filter "name=^$PREFIX-" | xargs -r docker rm -f >/dev/null 2>&1
+  docker network rm "$PREFIX-net" >/dev/null 2>&1
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -76,8 +81,17 @@ for s in "${scenarios[@]}"; do
   fi
 
   docker rm -f "$name" >/dev/null 2>&1
+  # docker.network: run on a user-defined network (Docker's embedded DNS,
+  # 127.0.0.11, exists only there). run.user: run onduty as this user
+  # whatever AS_USER says (a scenario about non-root runs).
+  netflag=()
+  if [ -f "$dir/docker.network" ]; then
+    docker network inspect "$PREFIX-net" >/dev/null 2>&1 || docker network create "$PREFIX-net" >/dev/null
+    netflag=(--network "$PREFIX-net")
+  fi
+  runuser="$(cat "$dir/run.user" 2>/dev/null)"; runuser="${runuser:-${AS_USER:-}}"
   # shellcheck disable=SC2046
-  if ! runerr=$(docker run -d --name "$name" \
+  if ! runerr=$(docker run -d --name "$name" "${netflag[@]}" \
     -v "$OUT/onduty:/usr/local/bin/onduty:ro" \
     $(cat "$dir/docker.flags" 2>/dev/null) \
     "$img" 2>&1 >/dev/null); then
@@ -97,7 +111,7 @@ for s in "${scenarios[@]}"; do
     continue
   fi
 
-  docker exec ${AS_USER:+-u "$AS_USER"} "$name" onduty diagnose --no-llm --format json >"$report" 2>"$RUNOUT/$s.stderr"
+  docker exec ${runuser:+-u "$runuser"} "$name" onduty diagnose --no-llm --format json >"$report" 2>"$RUNOUT/$s.stderr"
   rc=$?
   if [ ! -s "$report" ]; then
     results+=("FAIL  $s  (onduty produced no report: exit $rc, report file $( [ -e "$report" ] && echo empty || echo missing ): $(head -c 300 "$RUNOUT/$s.stderr" 2>/dev/null | tr '\n' ' '))")

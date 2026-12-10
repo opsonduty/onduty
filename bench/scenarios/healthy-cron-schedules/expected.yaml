@@ -1,0 +1,3 @@
+# Day-restricted hourly cron jobs between their run days: report nothing.
+expect: []
+exact: true

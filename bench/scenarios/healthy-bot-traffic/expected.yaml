@@ -1,0 +1,3 @@
+# Bot and scanner noise with error text in URLs and User-Agents: report nothing.
+expect: []
+exact: true
