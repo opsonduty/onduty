@@ -1,0 +1,5 @@
+# Outbound mail goes to a smarthost that refuses connections: nothing is
+# delivered and the deferred queue grows.
+finding: mail-queue-stuck
+keywords: ["127.0.0.1]:2525", "connection refused"]
+exact: true

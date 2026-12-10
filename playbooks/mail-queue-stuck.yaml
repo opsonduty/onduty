@@ -1,0 +1,35 @@
+id: mail-queue-stuck
+title: Mail queue stuck (outbound mail not being delivered)
+severity: warning
+fact: mail_queue
+# Either nothing in the recent mail log was delivered while messages keep
+# being deferred, or the queue has piled up.
+any:
+  - delivery_failing == true
+  - queued >= 100
+critical_if:
+  - queued >= 1000
+order_by: -queued
+finding: >-
+  {{.mta}} has {{.queued}} message(s) queued{{if .deferred}} ({{.deferred}} deferred){{end}};
+  the mail log shows {{.log_deferred}} deferred and {{.log_sent}} delivered
+  {{- if .top_reason}}. Main deferral reason ({{.top_reason_count}}x): {{.top_reason}}{{end}}
+root_cause: >-
+  {{if .port25_blocked}}Outbound connections to port 25 time out: most cloud providers (AWS, Azure, GCP,
+  many VPS hosts) block outbound SMTP by default, so mail must go through a relay/smarthost on port 587
+  or the block must be lifted by the provider.
+  {{- else if .top_reason}}{{.mta}} cannot hand mail to the next hop: "{{.top_reason}}". It keeps the messages
+  and retries, so the queue grows until the cause is fixed (relay/smarthost down or misconfigured,
+  credentials rejected, DNS failing, the server's IP blocklisted, or a spam run filling the queue).
+  {{- else}}Messages are piling up in the {{.mta}} queue faster than they are delivered (a spam run from a
+  compromised account or script, a slow or unreachable relay, or the queue manager not running).{{end}}
+next_steps:
+  - >-
+    {{if eq .mta "postfix"}}See the queue and why messages wait: sudo postqueue -p | head -40 (the reason is in parentheses
+    under each message){{else}}See the queue: sudo exim -bp | head -40, and a summary per domain: sudo exim -bp | exiqsumm{{end}}
+  - >-
+    Test the next hop by hand from this server (nc -vz RELAY 25, or 587 for a smarthost) and check
+    {{if eq .mta "postfix"}}relayhost in /etc/postfix/main.cf{{else}}the smarthost router in the exim configuration{{end}}
+  - >-
+    Make sure the queue is not spam (many messages from one sender, user or script) before flushing it;
+    once the cause is fixed: {{if eq .mta "postfix"}}sudo postqueue -f{{else}}sudo exim -qff{{end}}
