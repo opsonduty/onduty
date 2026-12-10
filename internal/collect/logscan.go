@@ -27,14 +27,30 @@ func logsIn(env *Env, dir string, re *regexp.Regexp) []string {
 var topLevelLogRe = regexp.MustCompile(`(\.log|^syslog|^messages|^daemon\.log|^error_log)$`)
 
 // appLogs are the logs where applications report what they could not do:
-// /var/log/*.log, syslog/messages, web server and PHP-FPM error logs.
+// /var/log/*.log, syslog/messages, and *.log / error_log one directory
+// below /var/log (nginx, apache2, httpd, php-fpm, mysql, and each app's own
+// directory such as /var/log/shop). Bounded: at most maxAppLogs files.
 func appLogs(env *Env) []string {
 	paths := logsIn(env, "/var/log", topLevelLogRe)
-	for _, d := range []string{"/var/log/nginx", "/var/log/apache2", "/var/log/httpd", "/var/log/php-fpm", "/var/log/mysql", "/var/log/mariadb", "/var/log/app"} {
-		paths = append(paths, logsIn(env, d, regexp.MustCompile(`(\.log|error_log)$`))...)
+	ents, _ := env.Files.ReadDir("/var/log")
+	subRe := regexp.MustCompile(`(\.log|error_log)$`)
+	for _, e := range ents {
+		if !e.IsDir() || skipLogDirs[e.Name()] {
+			continue
+		}
+		paths = append(paths, logsIn(env, "/var/log/"+e.Name(), subRe)...)
 	}
-	return dedupe(paths)
+	paths = dedupe(paths)
+	if len(paths) > maxAppLogs {
+		paths = paths[:maxAppLogs]
+	}
+	return paths
 }
+
+const maxAppLogs = 200
+
+// skipLogDirs hold binary or bookkeeping logs, never application errors.
+var skipLogDirs = map[string]bool{"journal": true, "installer": true, "apt": true, "dist-upgrade": true, "unattended-upgrades": true, "private": true}
 
 func dedupe(s []string) []string {
 	seen := map[string]bool{}

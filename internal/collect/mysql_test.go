@@ -22,14 +22,21 @@ func TestMySQLTooManyConnections(t *testing.T) {
 		"/proc/net/tcp":                           tcp,
 		"/etc/mysql/my.cnf":                       "[client]\nmax_connections = 9999\n[mysqld]\nmax_connections = 500\n",
 		"/etc/mysql/mariadb.conf.d/60-tuning.cnf": "[mariadb]\nmax-connections=3 # tiny\n",
-		"/var/log/app.log":                        "2026-12-10T10:00:00 shop: ok\n2026-12-10T10:00:01 shop: ERROR 1040 (HY000): Too many connections\n",
+		"/var/log/shop/app.log":                   "2026-12-10T10:00:00 shop: ok\n2026-12-10T10:00:01 shop: ERROR 1040 (HY000): Too many connections\n",
+		// one listening socket, two accepted clients, one client end (no path), one other server
+		"/proc/net/unix": "Num       RefCount Protocol Flags    Type St Inode Path\n" +
+			"0000000000000000: 00000002 00000000 00010000 0001 01 100 /run/mysqld/mysqld.sock\n" +
+			"0000000000000000: 00000003 00000000 00000000 0001 03 101 /run/mysqld/mysqld.sock\n" +
+			"0000000000000000: 00000003 00000000 00000000 0001 03 102 /run/mysqld/mysqld.sock\n" +
+			"0000000000000000: 00000003 00000000 00000000 0001 03 103\n" +
+			"0000000000000000: 00000003 00000000 00000000 0001 03 104 /run/php/php-fpm.sock\n",
 	}, nil)
 	f := collectMySQL(context.Background(), env)
 	if len(f.Records) != 1 {
 		t.Fatalf("records: %+v", f.Records)
 	}
 	r := f.Records[0].Fields
-	if r["max_connections"] != 3 || r["connections"] != 3 || r["conn_pct"] != 100 || r["too_many_hits"] != 1 {
+	if r["max_connections"] != 3 || r["connections"] != 5 || r["conn_pct"] != 167 || r["too_many_hits"] != 1 {
 		t.Fatalf("record: %v", r)
 	}
 	if !strings.Contains(r["max_connections_source"].(string), "60-tuning.cnf") {

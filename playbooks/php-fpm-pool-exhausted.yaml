@@ -13,12 +13,16 @@ finding: >-
   PHP-FPM pool {{.pool}} {{if .max_children_hits}}reached pm.max_children ({{.max_children}}) {{.max_children_hits}}
   time(s) in the last 24h{{else}}has all {{.max_children}} workers (pm.max_children) busy{{end}}
   {{- if .workers}}; {{.workers}} worker(s) running now{{end}}
+  {{- if .slow_scripts}}. Slow log: {{.slow_scripts}}{{end}}
 root_cause: >-
   Every worker in pool {{.pool}} is busy, so new PHP requests wait in the listen queue and the web
-  server answers 502/504 (or "Resource temporarily unavailable" on the socket). Either requests got
+  server answers 502/504 (or "Resource temporarily unavailable" on the socket).
+  {{- if .slow_scripts}} The pool's slow log shows where workers are held: {{.slow_scripts}}; a script
+  that waits on something slow (an external API or payment provider without a timeout, a locked
+  query) ties up a worker per request until none are left.{{else}} Either requests got
   slower (a slow database or external API, a locked session file, a heavy page being hit by bots)
-  and hold workers longer, or traffic outgrew pm.max_children = {{.max_children}}.
+  and hold workers longer, or traffic outgrew pm.max_children = {{.max_children}}.{{end}}
 next_steps:
-  - "What are the workers doing and for how long: ps -eo pid,etime,pcpu,rss,args | grep 'php-fpm: pool {{.pool}}'. To see the slow scripts, set request_slowlog_timeout = 5s and slowlog in {{if .config}}{{.config}}{{else}}the pool config{{end}}"
+  - "{{if .slow_scripts}}Read the stack traces of the slow requests in the slow log and fix the call they wait on (add connect/read timeouts){{else}}What are the workers doing and for how long: ps -eo pid,etime,pcpu,rss,args | grep 'php-fpm: pool {{.pool}}'. To see the slow scripts, set request_slowlog_timeout = 5s and slowlog in {{if .config}}{{.config}}{{else}}the pool config{{end}}{{end}}"
   - "Check what made requests slow before adding workers: the web server access log for hot URLs/bots, and the database (SHOW FULL PROCESSLIST)"
   - "If it is real load, size pm.max_children to memory: (RAM for PHP) / (average worker RSS), then reload PHP-FPM"

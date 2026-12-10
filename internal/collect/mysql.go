@@ -76,6 +76,13 @@ func readMySQLConfig(env *Env) mysqlCnf {
 	return c
 }
 
+// isMySQLSocket matches the server socket under its usual names
+// (/run/mysqld/mysqld.sock, /var/lib/mysql/mysql.sock, ...).
+func isMySQLSocket(p string) bool {
+	base := p[strings.LastIndexByte(p, '/')+1:]
+	return base == "mysqld.sock" || base == "mysql.sock" || base == "mariadb.sock"
+}
+
 func collectMySQL(_ context.Context, env *Env) *Fact {
 	f := newFact("mysql")
 	comms := processComms(env)
@@ -113,37 +120,33 @@ func collectMySQL(_ context.Context, env *Env) *Fact {
 		port := fields["port"].(int)
 		maxConn := fields["max_connections"].(int)
 
-		// Client connections: established TCP to the server port (any user
-		// can see these), plus unix-socket clients held by mysqld (root only).
+		// Client connections: established TCP to the server port plus
+		// accepted connections on the server's unix socket. Both come from
+		// world-readable /proc/net tables (like SHOW STATUS Threads_connected).
 		tcp := 0
 		for _, s := range inetSockets(env, "tcp", "tcp6") {
 			if s.state == tcpEstablished && s.localPort == port {
 				tcp++
 			}
 		}
-		unixConns, unixSeen := 0, false
-		if held, err := pidSockets(env, pids[0]); err == nil {
-			unixSeen = true
-			for ino := range unixConnected(env) {
-				if held[ino] {
-					unixConns++
-				}
-			}
+		unixConns := 0
+		var sockPaths []string
+		for p, n := range unixServerConns(env, isMySQLSocket) {
+			unixConns += n
+			sockPaths = append(sockPaths, p)
 		}
+		sort.Strings(sockPaths)
 		conns := tcp + unixConns
 		fields["connections"] = conns
 		if maxConn > 0 {
 			fields["conn_pct"] = ceilPct(uint64(conns), uint64(maxConn))
 		}
-		ex := fmt.Sprintf("%d client connections: %d TCP to port %d", conns, tcp, port)
-		if unixSeen {
-			ex += fmt.Sprintf(", %d over the unix socket", unixConns)
-		} else {
-			ex += " (unix-socket clients not visible without root)"
-			env.vis().limit("mysql: connections over the unix socket are not visible without root; only TCP clients were counted")
+		ex := fmt.Sprintf("%d client connections: %d TCP to port %d, %d over the unix socket", conns, tcp, port, unixConns)
+		if len(sockPaths) > 0 {
+			ex += " (" + strings.Join(sockPaths, ", ") + ")"
 		}
 		ex += fmt.Sprintf("\nmax_connections = %d (%s)", maxConn, fields["max_connections_source"])
-		ev = append(ev, Evidence{Source: "/proc/net/tcp, /proc/net/tcp6, /proc/net/unix, /proc/" + strconv.Itoa(pids[0]) + "/fd  [like SHOW STATUS LIKE 'Threads_connected']", Excerpt: ex})
+		ev = append(ev, Evidence{Source: "/proc/net/tcp, /proc/net/tcp6, /proc/net/unix  [like SHOW STATUS LIKE 'Threads_connected']", Excerpt: ex})
 	}
 
 	// Clients log the refusal (ERROR 1040), the server usually does not.

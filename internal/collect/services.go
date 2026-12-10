@@ -174,8 +174,10 @@ func collectServices(ctx context.Context, env *Env) *Fact {
 }
 
 var (
-	inUseRe    = regexp.MustCompile(`(?i)address already in use|EADDRINUSE`)
-	addrPortRe = regexp.MustCompile(`(?:\]|[0-9]|\*):([0-9]{1,5})\b`)
+	inUseRe = regexp.MustCompile(`(?i)address already in use|EADDRINUSE`)
+	// An address:port, never a time of day ("10:00:00"): an IPv4 address, a
+	// bracketed IPv6 address, a wildcard or a host name before the colon.
+	addrPortRe = regexp.MustCompile(`(?:\b[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\]|\*|\blocalhost):([0-9]{1,5})\b`)
 	portWordRe = regexp.MustCompile(`(?i)\bport:?\s+([0-9]{1,5})\b`)
 )
 

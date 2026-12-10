@@ -17,6 +17,11 @@ var (
 	fpmMaxChildRe = regexp.MustCompile(`\[pool ([^\]]+)\] server reached (?:pm\.)?max_children setting \(([0-9]+)\)`)
 	fpmTimeRe     = regexp.MustCompile(`^\[([0-9]{2}-[A-Za-z]{3}-[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2})`)
 	fpmPoolProcRe = regexp.MustCompile(`^php-fpm: pool (\S+)`)
+	fpmSlowHeadRe = regexp.MustCompile(`^\[([0-9]{2}-[A-Za-z]{3}-[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2})\]\s+\[pool ([^\]]+)\] pid [0-9]+`)
+	fpmSlowFileRe = regexp.MustCompile(`^script_filename = (\S+)`)
+	// Logged to the main log for every slow request, even when the slowlog
+	// backtrace cannot be taken (ptrace not permitted).
+	fpmTooSlowRe = regexp.MustCompile(`\[pool ([^\]]+)\] child [0-9]+, script '([^']+)'.* executing too slow`)
 )
 
 // fpmRecent is how far back a max_children warning still counts.
@@ -24,6 +29,7 @@ const fpmRecent = 24 * time.Hour
 
 type fpmPool struct {
 	name, pm, listen, conf string
+	slowlog                string
 	maxChildren            int
 	workers                int
 	hits                   int
@@ -80,6 +86,8 @@ func parseFPMPools(b []byte, conf string, pools map[string]*fpmPool) {
 			cur.maxChildren, _ = strconv.Atoi(v)
 		case "listen":
 			cur.listen = v
+		case "slowlog":
+			cur.slowlog = strings.ReplaceAll(v, "$pool", cur.name)
 		}
 	}
 }
@@ -127,22 +135,35 @@ func collectPHPFPM(_ context.Context, env *Env) *Fact {
 		}
 	}
 
-	// "server reached pm.max_children setting" in the last 24 hours.
+	// "server reached pm.max_children setting" and "executing too slow"
+	// in the last 24 hours.
 	now := env.Now()
+	slowFromLog := map[string]*fpmSlow{}
 	for _, lp := range fpmLogs(env) {
 		b, err := env.Files.Tail(lp, 512<<10)
 		if err != nil {
 			continue
 		}
 		for _, l := range strings.Split(string(b), "\n") {
-			m := fpmMaxChildRe.FindStringSubmatch(l)
-			if m == nil {
-				continue
-			}
 			if tm := fpmTimeRe.FindStringSubmatch(l); tm != nil {
 				if t, err := time.ParseInLocation("02-Jan-2006 15:04:05", tm[1], time.Local); err == nil && now.Sub(t) > fpmRecent {
 					continue
 				}
+			}
+			if m := fpmTooSlowRe.FindStringSubmatch(l); m != nil {
+				s := slowFromLog[m[1]]
+				if s == nil {
+					s = &fpmSlow{path: lp, counts: map[string]int{}}
+					slowFromLog[m[1]] = s
+				}
+				s.total++
+				s.counts[m[2]]++
+				s.last = append(s.last, strings.TrimSpace(l))
+				continue
+			}
+			m := fpmMaxChildRe.FindStringSubmatch(l)
+			if m == nil {
+				continue
 			}
 			p := pools[m[1]]
 			if p == nil {
@@ -160,6 +181,12 @@ func collectPHPFPM(_ context.Context, env *Env) *Fact {
 	if len(pools) == 0 {
 		return f
 	}
+	slow := fpmSlowScripts(env, pools, now)
+	for name, s := range slowFromLog { // the slowlog, with backtraces, is preferred
+		if slow[name] == nil {
+			slow[name] = s
+		}
+	}
 
 	names := make([]string, 0, len(pools))
 	for n := range pools {
@@ -174,6 +201,9 @@ func collectPHPFPM(_ context.Context, env *Env) *Fact {
 			"listen": p.listen, "config": p.conf, "max_children_hits": p.hits, "last_hit": p.lastHit,
 			"saturated": saturated, "masters": masters,
 		}
+		if ss := slow[p.name]; ss != nil {
+			fields["slow_scripts"], fields["slow_requests"] = ss.summary(), ss.total
+		}
 		ev := []Evidence{{
 			Source: "/proc/*/cmdline  [like ps -C php-fpm -o pid,args] and " + orDash(p.conf),
 			Excerpt: fmt.Sprintf("pool %s: %d worker(s) running; pm = %s, pm.max_children = %d%s",
@@ -186,9 +216,80 @@ func collectPHPFPM(_ context.Context, env *Env) *Fact {
 			}
 			ev = append(ev, Evidence{Source: "PHP-FPM log", Excerpt: head + strings.Join(p.logEv[max(0, len(p.logEv)-5):], "\n")})
 		}
+		if ss := slow[p.name]; ss != nil {
+			ev = append(ev, Evidence{Source: ss.path, Excerpt: ss.excerpt()})
+		}
 		f.add(fields, ev...)
 	}
 	return f
+}
+
+// fpmSlow is what a pool's slowlog says about the last 24 hours: which
+// scripts held a worker past request_slowlog_timeout.
+type fpmSlow struct {
+	path   string
+	total  int
+	counts map[string]int
+	last   []string // last entries' head + script lines, for evidence
+}
+
+func (s *fpmSlow) summary() string {
+	type kv struct {
+		k string
+		n int
+	}
+	var all []kv
+	for k, n := range s.counts {
+		all = append(all, kv{k, n})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].n > all[j].n || (all[i].n == all[j].n && all[i].k < all[j].k) })
+	var parts []string
+	for _, e := range all[:min(3, len(all))] {
+		parts = append(parts, fmt.Sprintf("%s (%d slow request(s))", e.k, e.n))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (s *fpmSlow) excerpt() string {
+	head := fmt.Sprintf("%d slow request(s) in the last 24h; most frequent: %s\n", s.total, s.summary())
+	return head + strings.Join(s.last[max(0, len(s.last)-5):], "\n")
+}
+
+// fpmSlowScripts reads each pool's slowlog (only under /var/log, like every
+// other log) and counts script_filename per entry from the last 24 hours.
+func fpmSlowScripts(env *Env, pools map[string]*fpmPool, now time.Time) map[string]*fpmSlow {
+	out := map[string]*fpmSlow{}
+	for _, p := range pools {
+		if p.slowlog == "" {
+			continue
+		}
+		b, err := env.Files.Tail(p.slowlog, 512<<10)
+		if err != nil {
+			continue
+		}
+		s := &fpmSlow{path: p.slowlog, counts: map[string]int{}}
+		head, recent := "", false
+		for _, l := range strings.Split(string(b), "\n") {
+			l = strings.TrimSpace(l)
+			if m := fpmSlowHeadRe.FindStringSubmatch(l); m != nil {
+				head, recent = l, m[2] == p.name
+				if t, err := time.ParseInLocation("02-Jan-2006 15:04:05", m[1], time.Local); err == nil && now.Sub(t) > fpmRecent {
+					recent = false
+				}
+				continue
+			}
+			if m := fpmSlowFileRe.FindStringSubmatch(l); m != nil && recent {
+				s.total++
+				s.counts[m[1]]++
+				s.last = append(s.last, head, l)
+				recent = false
+			}
+		}
+		if s.total > 0 {
+			out[p.name] = s
+		}
+	}
+	return out
 }
 
 func orDash(s string) string {

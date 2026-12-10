@@ -42,6 +42,9 @@ func TestConflictPort(t *testing.T) {
 		{[]string{`[core:emerg] (98)Address already in use: AH00072: make_sock: could not bind to address [::]:443`}, 443},
 		{[]string{`[ERROR] Can't start server: Bind on TCP/IP port: Address already in use`, `[ERROR] Do you already have another mysqld server running on port: 3307 ?`}, 3307},
 		{[]string{`[emerg] still could not bind() Address already in use`}, 80}, // default
+		// a time of day is not an address:port
+		{[]string{`2026/12/10 15:32:27 [emerg] 93#93: bind() to 0.0.0.0:8081 failed (98: Address already in use)`}, 8081},
+		{[]string{`2026/12/10 15:32:27 [emerg] 93#93: bind() to [::]:8443 failed (98: Address already in use)`}, 8443},
 	}
 	for _, c := range cases {
 		if got, ok := conflictPort(c.lines, []int{80}); !ok || got != c.want {

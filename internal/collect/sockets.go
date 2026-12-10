@@ -81,21 +81,35 @@ func inetSockets(env *Env, protos ...string) []inetSock {
 	return out
 }
 
-// unixConnected returns the inodes of connected unix stream sockets
-// (/proc/net/unix Type 0001, St 03).
-func unixConnected(env *Env) map[uint64]bool {
-	out := map[uint64]bool{}
+// unixServerConns counts accepted connections on listening unix stream
+// sockets whose path satisfies match, from /proc/net/unix alone (world
+// readable, no fd access needed). An accepted socket carries its listener's
+// path; client ends carry none. It returns the count per listening path.
+func unixServerConns(env *Env, match func(path string) bool) map[string]int {
+	out := map[string]int{}
 	b, err := env.Files.ReadFile("/proc/net/unix")
 	if err != nil {
 		return out
 	}
+	type ent struct{ st, path string }
+	var ents []ent
 	for i, l := range strings.Split(string(b), "\n") {
 		f := strings.Fields(l)
-		if i == 0 || len(f) < 7 {
+		if i == 0 || len(f) < 8 || f[4] != "0001" || !match(f[7]) {
 			continue
 		}
-		if f[4] == "0001" && f[5] == "03" {
-			out[atou(f[6])] = true
+		ents = append(ents, ent{f[5], f[7]})
+	}
+	for _, e := range ents {
+		if e.st == "01" { // listening
+			if _, ok := out[e.path]; !ok {
+				out[e.path] = 0
+			}
+		}
+	}
+	for _, e := range ents {
+		if _, listening := out[e.path]; listening && e.st == "03" {
+			out[e.path]++
 		}
 	}
 	return out
@@ -143,24 +157,6 @@ func socketOwners(env *Env, want map[uint64]bool) (owners map[uint64][]int, hidd
 		}
 	}
 	return owners, hidden
-}
-
-// pidSockets returns the socket inodes a process holds open.
-func pidSockets(env *Env, pid int) (map[uint64]bool, error) {
-	dir := fmt.Sprintf("/proc/%d/fd", pid)
-	ents, err := env.Files.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	out := map[uint64]bool{}
-	for _, e := range ents {
-		if t, err := env.Files.Readlink(dir + "/" + e.Name()); err == nil {
-			if s, ok := strings.CutPrefix(t, "socket:["); ok {
-				out[atou(strings.TrimSuffix(s, "]"))] = true
-			}
-		}
-	}
-	return out, nil
 }
 
 // portHolder finds who listens on a TCP port: "apache2 (pid 77): ..." and evidence.
