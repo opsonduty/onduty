@@ -218,10 +218,29 @@ func collectLoad(_ context.Context, env *Env) *Fact {
 	l1, _ := strconv.ParseFloat(fs[0], 64)
 	l5, _ := strconv.ParseFloat(fs[1], 64)
 	l15, _ := strconv.ParseFloat(fs[2], 64)
-	n := runtime.NumCPU()
+	n := onlineCPUs(env)
 	f.add(map[string]any{
 		"load1": l1, "load5": l5, "load15": l15, "ncpu": n,
 		"load1_per_cpu": round1(l1 / float64(n)),
 	}, Evidence{Source: "/proc/loadavg", Excerpt: strings.TrimSpace(string(b)) + fmt.Sprintf("   (%d CPUs)", n)})
 	return f
+}
+
+// onlineCPUs counts the host's online CPUs from /proc/stat (one "cpuN" line
+// each), the CPUs /proc/loadavg is measured over. runtime.NumCPU counts
+// only this process's affinity mask (taskset, a cpuset, CPUAffinity=), so a
+// pinned onduty would divide the whole host's load by too few CPUs.
+func onlineCPUs(env *Env) int {
+	n := 0
+	if b, err := env.Files.ReadFile("/proc/stat"); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if len(l) > 3 && strings.HasPrefix(l, "cpu") && l[3] >= '0' && l[3] <= '9' {
+				n++
+			}
+		}
+	}
+	if n == 0 {
+		return runtime.NumCPU()
+	}
+	return n
 }

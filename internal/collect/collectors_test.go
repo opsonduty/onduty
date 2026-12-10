@@ -248,3 +248,17 @@ func TestRunAllRecoversPanics(t *testing.T) {
 		t.Fatalf("panic should become an error fact, got %+v", facts["boom"])
 	}
 }
+
+// TestLoadUsesHostCPUs: the load average is host-wide, so it is divided by
+// the host's online CPUs (/proc/stat), not by onduty's own CPU affinity.
+func TestLoadUsesHostCPUs(t *testing.T) {
+	stat := "cpu  1 2 3 4\n"
+	for i := 0; i < 32; i++ {
+		stat += "cpu" + itoa(i) + " 1 2 3 4\n"
+	}
+	env := testEnv(t, map[string]string{"/proc/loadavg": "8.00 8.00 8.00 2/300 999\n", "/proc/stat": stat + "intr 1\nctxt 2\n"}, nil)
+	r := collectLoad(context.Background(), env).Records[0].Fields
+	if r["ncpu"] != 32 || r["load1_per_cpu"] != 0.3 {
+		t.Fatalf("record: %v", r)
+	}
+}

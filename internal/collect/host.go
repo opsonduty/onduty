@@ -2,7 +2,6 @@ package collect
 
 import (
 	"context"
-	"runtime"
 	"strconv"
 	"strings"
 )
@@ -26,7 +25,7 @@ func collectHost(_ context.Context, env *Env) *Fact {
 		"os":       osName,
 		"uptime_s": int64(up),
 		"uptime_h": humanDuration(up),
-		"ncpu":     runtime.NumCPU(),
+		"ncpu":     onlineCPUs(env),
 	})
 	return f
 }
