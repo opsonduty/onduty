@@ -246,3 +246,35 @@ func TestTimeSync(t *testing.T) {
 		t.Errorf("healthy: %v", r)
 	}
 }
+
+// TestWebrootBotNoiseIsNotCritical: "directory index ... is forbidden" only
+// means autoindex is off, and scanners probing a protected .env or one
+// private file get "Permission denied": none of it means the site cannot be
+// served. The docroot index denied still does.
+func TestWebrootBotNoiseIsNotCritical(t *testing.T) {
+	ts := ago(time.Hour, "2006/01/02 15:04:05")
+	noise := ts + ` [error] 9#9: *1 directory index of "/var/www/shop/images/" is forbidden, client: 198.51.100.4, server: _, request: "GET /images/ HTTP/1.1"` + "\n" +
+		ts + ` [error] 9#9: *2 open() "/var/www/shop/.env" failed (13: Permission denied), client: 198.51.100.4, server: _, request: "GET /.env HTTP/1.1"` + "\n" +
+		ts + ` [error] 9#9: *3 open() "/var/www/shop/.git/config" failed (13: Permission denied), client: 198.51.100.4, server: _, request: "GET /.git/config HTTP/1.1"` + "\n" +
+		ts + ` [error] 9#9: *4 open() "/var/www/shop/private/report.pdf" failed (13: Permission denied), client: 198.51.100.4, server: _, request: "GET /private/report.pdf HTTP/1.1"` + "\n"
+	files := map[string]string{
+		"/etc/debian_version":         "12\n",
+		"/etc/nginx/nginx.conf":       "user www-data;\nhttp { include /etc/nginx/conf.d/*.conf; }\n",
+		"/etc/nginx/conf.d/shop.conf": "server {\n  listen 80;\n  root /var/www/shop;\n}\n",
+		"/etc/passwd":                 "root:x:0:0::/root:/bin/sh\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n",
+		"/etc/group":                  "root:x:0:\nwww-data:x:33:\n",
+		"/var/www/shop/index.html":    "<h1>shop</h1>\n",
+		"/var/log/nginx/error.log":    noise,
+	}
+	r := collectWebroot(context.Background(), testEnv(t, files, nil)).Records[0].Fields
+	if r["perm_errors"] != 0 || r["perm_errors_isolated"] != 3 {
+		t.Errorf("bot noise counted as a site permission problem: %v", r)
+	}
+	files["/var/log/nginx/error.log"] = noise + ts + ` [crit] 9#9: *5 open() "/var/www/shop/index.html" failed (13: Permission denied), client: 127.0.0.1, server: _, request: "GET / HTTP/1.1"` + "\n"
+	if r := collectWebroot(context.Background(), testEnv(t, files, nil)).Records[0].Fields; r["perm_errors"] != 1 {
+		t.Errorf("index denied must count: %v", r)
+	}
+	if h, _ := sitePermErrors(map[string]int{"/var/www/shop/a.css": 1, "/var/www/shop/b.js": 1, "/var/www/shop/img/c.png": 2, "/var/www/shop/.env": 5}, "/var/www/shop"); h != 4 {
+		t.Errorf("three different files denied is the site's problem: got %d, want 4", h)
+	}
+}

@@ -19,8 +19,10 @@ var (
 	apacheUserRe  = regexp.MustCompile(`(?i)^\s*User\s+(\S+)`)
 	apacheEnvUser = regexp.MustCompile(`(?m)^\s*export\s+APACHE_RUN_USER=["']?([A-Za-z0-9._-]+)`)
 	// The web server could not read or traverse a file or directory.
-	webPermRe = regexp.MustCompile(`(?i)\(13: Permission denied\)|permission denied: .*(AH00529|AH00035|AH00132)|AH00035|AH00132|AH00529|because search permissions are missing|file permissions deny server access|directory index of "[^"]+" is forbidden`)
-	webPathRe = regexp.MustCompile(`"(/[^"]+)"|filesystem path '(/[^']+)'|: (/[^ ,]+)`)
+	webPermRe = regexp.MustCompile(`(?i)\(13: Permission denied\)|permission denied: .*(AH00529|AH00035|AH00132)|AH00035|AH00132|AH00529|because search permissions are missing|file permissions deny server access`)
+	// An index file: denied, the site's front page cannot be served.
+	indexFileRe = regexp.MustCompile(`^index\.[a-z0-9]+$`)
+	webPathRe   = regexp.MustCompile(`"(/[^"]+)"|filesystem path '(/[^']+)'|: (/[^ ,]+)`)
 	// A 403 in a combined/common access log line: `"GET / HTTP/1.1" 403 153`.
 	access403Re = regexp.MustCompile(`" 403 `)
 	accessReqRe = regexp.MustCompile(`" [1-5][0-9]{2} `)
@@ -318,12 +320,8 @@ func collectWebroot(_ context.Context, env *Env) *Fact {
 				"perm_errors": 0, "http_403": n403, "requests": nReq,
 			}
 			var ev []Evidence
-			hits := 0
-			for p, n := range denied {
-				if p == root || strings.HasPrefix(p, root+"/") || strings.HasPrefix(root, p+"/") {
-					hits += n
-				}
-			}
+			hits, isolated := sitePermErrors(denied, root)
+			fields["perm_errors_isolated"] = isolated
 			if hits > 0 {
 				fields["perm_errors"], fields["last_perm_error"] = hits, perm.last
 				ev = append(ev, perm.evidence...)
@@ -345,3 +343,33 @@ func collectWebroot(_ context.Context, env *Env) *Fact {
 	}
 	return f
 }
+
+// sitePermErrors counts the permission errors that say the site cannot be
+// served: the docroot or a directory above it, an index file, or at least
+// minDeniedFiles different files. A denied dot-file (.env, .git/config,
+// .htpasswd) is protected on purpose and probed by every scanner; a single
+// other denied file is a file problem, not the site's. Those are returned as
+// isolated, for context only.
+func sitePermErrors(denied map[string]int, root string) (hits, isolated int) {
+	files, fileHits, dotHits := 0, 0, 0
+	for p, n := range denied {
+		switch {
+		case p == root || strings.HasPrefix(root, p+"/"):
+			hits += n
+		case !strings.HasPrefix(p, root+"/"):
+		case strings.Contains(p[len(root):], "/."):
+			dotHits += n
+		case indexFileRe.MatchString(filepath.Base(p)):
+			hits += n
+		default:
+			files++
+			fileHits += n
+		}
+	}
+	if files >= minDeniedFiles {
+		return hits + fileHits, dotHits
+	}
+	return hits, fileHits + dotHits
+}
+
+const minDeniedFiles = 3
