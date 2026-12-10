@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"regexp"
 	"strconv"
@@ -162,8 +163,10 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 		}
 		ev = append(ev, Evidence{Source: "/etc/resolv.conf", Excerpt: strings.Join(lastLines(stripComments(string(b)), 10), "\n")})
 	default:
-		if t, lerr := env.Files.Readlink("/etc/resolv.conf"); lerr == nil {
+		if t, lerr := env.Files.Readlink("/etc/resolv.conf"); lerr == nil && errors.Is(err, fs.ErrNotExist) {
 			fields["resolv_conf_problem"] = "/etc/resolv.conf is a symlink to " + t + ", which does not exist"
+		} else if lerr == nil {
+			fields["resolv_conf_problem"] = "/etc/resolv.conf is a symlink to " + t + ", which could not be read: " + err.Error()
 		} else {
 			fields["resolv_conf_problem"] = "/etc/resolv.conf is missing or unreadable"
 		}

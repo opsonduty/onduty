@@ -69,3 +69,17 @@ func TestDNSProbePacket(t *testing.T) {
 		}
 	}
 }
+
+func TestResolvConfThroughResolvedSymlink(t *testing.T) {
+	env := testEnv(t, map[string]string{
+		"/run/systemd/resolve/stub-resolv.conf": "nameserver 127.0.0.53\n",
+		"/proc/net/udp": "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops\n" +
+			"  1: 3500007F:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000   991        0 100 2 0 0\n",
+	}, nil)
+	symlink(t, env.Files, "/etc/resolv.conf", "../run/systemd/resolve/stub-resolv.conf")
+	env.DNSProbe = func(context.Context, string) error { return nil }
+	r := collectDNS(context.Background(), env).Records[0].Fields
+	if r["resolv_conf_problem"] != nil || r["nameservers"] != "127.0.0.53" || r["ok_count"] != 1 {
+		t.Fatalf("record: %v", r)
+	}
+}
