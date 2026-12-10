@@ -1,0 +1,5 @@
+# /var/log is (nearly) full because of one runaway debug log.
+expect:
+  - finding: disk-full
+    keywords: ["/var/log/shop/debug.log", "debug.log"]
+exact: true

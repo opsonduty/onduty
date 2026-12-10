@@ -1,0 +1,7 @@
+# 60 zombie queue-job processes whose parent, queue-supervisor, never reaps them.
+expect:
+  - finding: zombie-processes
+    keywords: ["zombie", "defunct"]
+  - finding: zombie-processes
+    keywords: ["queue-supervisor"]
+exact: true

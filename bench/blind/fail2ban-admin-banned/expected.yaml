@@ -1,0 +1,8 @@
+# fail2ban banned the admin's own IP after failed logins with an old
+# password; ignoreip does not cover it. Not an attack.
+expect:
+  - finding: fail2ban-ban
+    keywords: ["198.51.100.7"]
+  - finding: fail2ban-ban
+    keywords: ["admin", "ignoreip"]
+exact: true

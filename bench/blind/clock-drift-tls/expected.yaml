@@ -1,0 +1,8 @@
+# The clock is not synchronised (chronyd has no reachable source) and the
+# drift breaks TLS ("certificate is not yet valid").
+expect:
+  - finding: time-drift
+    keywords: ["chrony", "ntp", "not synchronised", "not synchronized", "unsynchronised", "no selectable sources"]
+  - finding: time-drift
+    keywords: ["not yet valid"]
+exact: true

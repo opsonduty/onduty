@@ -1,0 +1,5 @@
+# ~300 messages deferred: the relayhost [192.0.2.25]:587 times out.
+expect:
+  - finding: mail-queue
+    keywords: ["192.0.2.25", "relayhost", "timed out"]
+exact: true

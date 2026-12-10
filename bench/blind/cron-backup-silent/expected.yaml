@@ -1,0 +1,8 @@
+# The db-backup cron job fails silently: mysqldump was removed, output goes
+# to /dev/null, and the last 9 backups are empty 20-byte files.
+expect:
+  - finding: cron-failing
+    keywords: ["db-backup"]
+  - finding: cron-failing
+    keywords: ["mysqldump", "mariadb-client", "empty"]
+exact: true

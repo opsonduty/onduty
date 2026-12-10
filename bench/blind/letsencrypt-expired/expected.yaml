@@ -1,0 +1,10 @@
+# shop.example.com's Let's Encrypt certificate expired 10 days ago; renewal
+# fails because certbot's webroot (/var/www/html) is not the site root.
+expect:
+  - finding: ssl-expiring
+    keywords: ["shop.example.com"]
+  - finding: ssl-expiring
+    keywords: ["expired"]
+  - finding: ssl-expiring
+    keywords: ["renew", "acme-challenge", "webroot", "challenge failed"]
+exact: true

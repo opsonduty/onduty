@@ -1,0 +1,8 @@
+# The package manager lock is held by a hung install whose vendor-agent
+# post-install script never returns.
+expect:
+  - finding: package-manager-lock
+    keywords: ["lock", "waiting for process"]
+  - finding: package-manager-lock
+    keywords: ["vendor-agent", "register"]
+exact: true

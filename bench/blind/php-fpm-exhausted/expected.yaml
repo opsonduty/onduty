@@ -1,0 +1,7 @@
+# PHP-FPM pool exhausted (pm.max_children = 4), all workers stuck in checkout.php.
+expect:
+  - finding: php-fpm-pool
+    keywords: ["max_children"]
+  - finding: php-fpm-pool
+    keywords: ["checkout.php"]
+exact: true

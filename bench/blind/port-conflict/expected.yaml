@@ -1,0 +1,7 @@
+# nginx is down: it cannot bind port 80 because Apache already holds it.
+expect:
+  - finding: service-down
+    keywords: ["address already in use", "98:"]
+  - finding: service-down
+    keywords: ["apache2", "httpd", "apache"]
+exact: true

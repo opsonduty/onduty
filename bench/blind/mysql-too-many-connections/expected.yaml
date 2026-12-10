@@ -1,0 +1,5 @@
+# MariaDB is up but refuses new clients: max_connections (30) exhausted by leaked idle connections.
+expect:
+  - finding: mysql-down
+    keywords: ["too many connections", "max_connections", "1040"]
+exact: true

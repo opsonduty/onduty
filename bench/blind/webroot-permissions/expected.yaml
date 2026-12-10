@@ -1,0 +1,7 @@
+# nginx returns 403: the web root /var/www/shop is not readable by the nginx worker user.
+expect:
+  - finding: nginx-errors
+    keywords: ["permission denied", "forbidden", "403"]
+  - finding: nginx-errors
+    keywords: ["/var/www/shop"]
+exact: true

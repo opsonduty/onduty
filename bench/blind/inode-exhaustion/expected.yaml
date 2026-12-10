@@ -1,0 +1,7 @@
+# Inodes, not bytes, are exhausted on the PHP sessions filesystem.
+expect:
+  - finding: disk-full
+    keywords: ["inode"]
+  - finding: disk-full
+    keywords: ["/var/lib/php/sessions"]
+exact: true

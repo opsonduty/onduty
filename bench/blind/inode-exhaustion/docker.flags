@@ -1,0 +1,1 @@
+--tmpfs /var/lib/php/sessions:rw,size=512m,nr_inodes=3000,mode=1733

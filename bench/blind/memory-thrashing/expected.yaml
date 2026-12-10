@@ -1,0 +1,8 @@
+# Memory is exhausted inside the 256 MB limit and the kernel is thrashing
+# (constant major faults, memory pressure stalls); build_report.py holds most of it.
+expect:
+  - finding: memory-pressure
+    keywords: ["pressure", "thrash", "major fault", "reclaim", "memory limit", "memory.max", "swap"]
+  - finding: memory-pressure
+    keywords: ["build_report", "python3"]
+exact: true

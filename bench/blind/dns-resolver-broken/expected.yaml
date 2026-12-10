@@ -1,0 +1,5 @@
+# Name resolution is broken: /etc/resolv.conf points at a dead nameserver.
+expect:
+  - finding: dns-broken
+    keywords: ["192.0.2.53", "resolv.conf", "nameserver"]
+exact: true
