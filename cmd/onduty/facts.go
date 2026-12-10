@@ -10,15 +10,20 @@ import (
 
 // newFactsCmd dumps raw collector output; useful when writing playbooks.
 func newFactsCmd() *cobra.Command {
-	return &cobra.Command{
+	var offline bool
+	cmd := &cobra.Command{
 		Use:    "facts",
 		Short:  "Print raw collected facts as JSON (debugging aid)",
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			facts := collect.RunAll(cmd.Context(), collect.DefaultEnv(), collect.Default())
+			env := collect.DefaultEnv()
+			env.Offline = offline
+			facts := collect.RunAll(cmd.Context(), env, collect.Default())
 			enc := json.NewEncoder(cmd.OutOrStdout())
 			enc.SetIndent("", "  ")
 			return enc.Encode(facts)
 		},
 	}
+	cmd.Flags().BoolVar(&offline, "offline", false, "skip checks that send packets off the box")
+	return cmd
 }

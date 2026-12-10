@@ -191,6 +191,11 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 			fields["no_listener"] = s
 			continue
 		}
+		if env.Offline {
+			results[i].status, results[i].detail = "skipped", "not queried (--offline)"
+			fields["offline"] = true
+			continue
+		}
 		if !ip.IsLoopback() && !hasDefault && !inNets(ip, nets) {
 			results[i].status, results[i].detail = "skipped", "no route to it (the network is down, not DNS)"
 			continue
@@ -206,6 +211,9 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 		}(i)
 	}
 	wg.Wait()
+	if env.Offline {
+		env.vis().limit("dns: nameservers were not queried (--offline); only local resolver problems (no resolv.conf, local resolver not running) are detected")
+	}
 
 	okN, failN, skipN := 0, 0, 0
 	var lines []string

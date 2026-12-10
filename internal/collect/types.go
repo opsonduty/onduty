@@ -95,6 +95,9 @@ type Env struct {
 	DiskSample time.Duration
 	// DNSProbe sends one DNS query to a nameserver; nil disables DNS checks.
 	DNSProbe func(ctx context.Context, server string) error
+	// Offline skips every check that sends packets off the box (the DNS
+	// queries); local checks still run.
+	Offline bool
 	// Vis records what could not be seen (permissions). May be nil.
 	Vis *Visibility
 }

@@ -84,7 +84,8 @@ and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
 
 ```sh
 make build                                 # bin/onduty, static, CGO_ENABLED=0
-bin/onduty diagnose --no-llm               # playbooks only, nothing leaves the box
+bin/onduty diagnose --no-llm               # playbooks only, no LLM call
+bin/onduty diagnose --no-llm --offline     # also no DNS queries: nothing leaves the box
 bin/onduty diagnose -f markdown -o report.md
 ANTHROPIC_API_KEY=... bin/onduty diagnose  # adds an evidence-cited summary
 ```
@@ -118,7 +119,8 @@ Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
   any other package imports `os/exec`. Two checks look wider, without reading
   content: a bounded, single-filesystem metadata walk (names, sizes, times) to
   name the file filling a disk and to count mail queue files, and one DNS
-  query (`. NS`, nothing about the host) to each configured nameserver.
+  query (`. NS`, nothing about the host) to each configured nameserver
+  (skipped with `--offline`). See [What onduty touches](#what-onduty-touches).
 - **Facts first.** Playbooks (`playbooks/*.yaml`) find the problems. Every
   finding carries numbered evidence (command or file plus an excerpt).
 - **Masked.** Before anything goes to an LLM: tokens, keys, passwords, URL
@@ -128,6 +130,31 @@ Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
 - **Works on minimal boxes.** If the system has no CA certificates, onduty
   falls back to a bundled copy of Mozilla's root CAs for the LLM call; a
   system CA store always takes precedence.
+
+## What onduty touches
+
+Everything below is read-only. onduty never writes, restarts, kills or deletes
+anything; the only file it can create is the report you ask for with `-o`.
+
+- **Reads** files under `/proc`, `/sys/fs/cgroup`, `/etc`, `/var/log`,
+  PHP-FPM config under `/usr/local/etc`, and the file `/etc/resolv.conf`
+  links to under `/run` (systemd-resolved, NetworkManager, resolvconf). Secrets are never read:
+  `/etc/shadow`, `/etc/sudoers*`, SSH host keys, `/proc/*/environ`, private
+  keys.
+- **Looks at metadata only** (names, sizes, times; never content) to name
+  the file filling a disk and to count mail queue files.
+- **Runs** only these commands, with these exact arguments, without a shell:
+  `systemctl list-units --type=service --state=failed ...`,
+  `systemctl is-enabled <unit>`, `journalctl -k ...`, `journalctl -u <unit> ...`,
+  `dmesg -T`, `postqueue -p`, `exim -bpc` (`internal/collect/runner.go`).
+- **Sends packets off the box** in one place: one DNS query (`. NS`, nothing
+  about the host) to each nameserver in `/etc/resolv.conf`, to tell a dead
+  resolver from a working one. `--offline` skips it; local resolver checks
+  (missing `resolv.conf`, local resolver not running) still run, and the
+  report lists what was not checked under "Limited visibility".
+- **The LLM call** (only without `--no-llm` and with an API key) sends the
+  masked report to the configured provider. For nothing at all to leave the
+  box, use `--offline --no-llm`.
 
 ## Playbooks
 

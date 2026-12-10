@@ -18,10 +18,11 @@ import (
 )
 
 type diagnoseOpts struct {
-	noLLM  bool
-	model  string
-	format string
-	output string
+	noLLM   bool
+	offline bool
+	model   string
+	format  string
+	output  string
 }
 
 func newDiagnoseCmd() *cobra.Command {
@@ -45,6 +46,7 @@ func newDiagnoseCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.noLLM, "no-llm", false, "do not call an LLM; report from playbooks only")
+	cmd.Flags().BoolVar(&o.offline, "offline", false, "skip checks that send packets off the box (DNS queries to the nameservers)")
 	cmd.Flags().StringVar(&o.model, "model", "", "LLM model to use (default from config, else claude-sonnet-5-5)")
 	cmd.Flags().StringVarP(&o.format, "format", "f", "terminal", "output format: terminal, markdown, json")
 	cmd.Flags().StringVarP(&o.output, "output", "o", "", "write the report to this file instead of stdout")
@@ -65,6 +67,7 @@ func runDiagnose(cmd *cobra.Command, cfg config.Config, o diagnoseOpts) error {
 
 	ctx := cmd.Context()
 	env := collect.DefaultEnv()
+	env.Offline = o.offline
 	facts := collect.RunAll(ctx, env, collect.Default())
 	findings := playbook.EvaluateAll(pbs, facts)
 	rep := report.Build(version, time.Now(), facts, len(pbs), findings)

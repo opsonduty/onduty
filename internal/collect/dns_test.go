@@ -83,3 +83,25 @@ func TestResolvConfThroughResolvedSymlink(t *testing.T) {
 		t.Fatalf("record: %v", r)
 	}
 }
+
+func TestDNSOffline(t *testing.T) {
+	env := testEnv(t, map[string]string{
+		"/etc/resolv.conf": "nameserver 192.0.2.53\nnameserver 127.0.0.53\n",
+		"/proc/net/route":  "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\nnet0\t00000000\t0102A8C0\t0003\t0\t0\t0\t00000000\n",
+	}, nil)
+	env.Offline = true
+	env.Vis = NewVisibility()
+	probed := false
+	env.DNSProbe = func(context.Context, string) error { probed = true; return nil }
+	r := collectDNS(context.Background(), env).Records[0].Fields
+	if probed {
+		t.Fatal("--offline sent a DNS query")
+	}
+	// the remote server is skipped; the local one is still checked (nothing listens)
+	if r["skipped_count"] != 1 || r["failed_count"] != 1 || r["no_listener"] != "127.0.0.53" {
+		t.Errorf("record: %v", r)
+	}
+	if _, limits := env.Vis.Snapshot(); len(limits) != 1 {
+		t.Errorf("limits: %v", limits)
+	}
+}
