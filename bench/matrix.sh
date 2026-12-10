@@ -4,6 +4,7 @@
 #   bench/matrix.sh                         # default distros
 #   bench/matrix.sh ubuntu:24.04 debian:12  # chosen distros
 #   AS_USER=nobody bench/matrix.sh          # onduty as a non-root user
+#   SCEN_DIR=bench/blind bench/matrix.sh    # another scenario set
 #
 # Parallel-safe like run.sh: one RUN_ID and one output dir for all distros.
 set -uo pipefail

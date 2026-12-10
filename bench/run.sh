@@ -2,6 +2,7 @@
 # Runs every broken-server scenario in bench/scenarios/ and prints a score.
 #
 #   bench/run.sh              # all scenarios
+#   SCEN_DIR=bench/blind bench/run.sh # another scenario set (relative to the repo root or absolute)
 #   bench/run.sh disk-full    # only the named ones
 #   KEEP=1 bench/run.sh ...   # keep containers and reports for debugging
 #   DISTRO=almalinux:9 bench/run.sh   # base image (default debian:12)
@@ -20,6 +21,10 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DISTRO="${DISTRO:-debian:12}"
+SCEN_DIR="${SCEN_DIR:-bench/scenarios}"
+case "$SCEN_DIR" in /*) SCEN="$SCEN_DIR" ;; *) SCEN="$ROOT/$SCEN_DIR" ;; esac
+[ -d "$SCEN" ] || { echo "SCEN_DIR $SCEN_DIR: no such directory"; exit 2; }
+SET="$(basename "$SCEN")"
 TAG="$(echo "$DISTRO" | tr ':/' '--')"
 RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$}"
 OUT="${OUT:-$ROOT/bench/out/run-$RUN_ID}"
@@ -33,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-echo "==> run $RUN_ID, distro $DISTRO${AS_USER:+, onduty runs as $AS_USER}, output $OUT"
+echo "==> run $RUN_ID, scenarios $SCEN_DIR, distro $DISTRO${AS_USER:+, onduty runs as $AS_USER}, output $OUT"
 
 echo "==> building onduty (static) and scorer"
 ( cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$OUT/onduty" ./cmd/onduty ) \
@@ -44,16 +49,16 @@ if [ $# -gt 0 ]; then
   scenarios=("$@")
 else
   scenarios=()
-  for d in "$ROOT"/bench/scenarios/*/; do scenarios+=("$(basename "$d")"); done
+  for d in "$SCEN"/*/; do scenarios+=("$(basename "$d")"); done
 fi
 
 pass=0; total=0
 results=()
 for s in "${scenarios[@]}"; do
-  dir="$ROOT/bench/scenarios/$s"
+  dir="$SCEN/$s"
   total=$((total + 1))
   name="$PREFIX-$s-$TAG"
-  img="onduty-bench/$s:$TAG"
+  img="onduty-bench/$SET-$s:$TAG"
   report="$RUNOUT/$s.json"
   rm -f "$report"
 
