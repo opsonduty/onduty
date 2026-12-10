@@ -113,7 +113,7 @@ func BuildPrompt(r *report.Report, opts config.Mask) Prompt {
 		fmt.Fprintf(&b, "Could not check: %s\n", strings.Join(notChecked, "; "))
 	}
 	if v := r.Visibility; v != nil {
-		fmt.Fprintf(&b, "Limited visibility: onduty ran without full privileges; absence of evidence below is not evidence of health.\n")
+		fmt.Fprintf(&b, "Limited visibility (onduty ran as %s, uid %d): the sources below could not be read, so absence of evidence there is not evidence of health. These limits have no evidence ids; do not cite an E-id for them.\n", v.User, v.UID)
 		for _, l := range v.Limits {
 			fmt.Fprintf(&b, "  - %s\n", l)
 		}

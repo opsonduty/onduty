@@ -48,6 +48,18 @@ func TestBuildPromptMasksEverythingSensitive(t *testing.T) {
 	}
 }
 
+func TestPromptStatesWhoRanAndUncitableLimits(t *testing.T) {
+	r := sampleReport()
+	r.Visibility = &report.Visibility{User: "root", UID: 0, Limits: []string{"kernel log: dmesg is not permitted"}}
+	pr := BuildPrompt(r, config.Mask{})
+	if !strings.Contains(pr.User, "onduty ran as root, uid 0") || !strings.Contains(pr.User, "do not cite an E-id") {
+		t.Fatalf("prompt:\n%s", pr.User)
+	}
+	if strings.Contains(pr.User, "without full privileges") {
+		t.Fatal("a root run must not be described as lacking privileges")
+	}
+}
+
 func TestUnknownCitations(t *testing.T) {
 	r := sampleReport()
 	if bad := UnknownCitations("mysql is down [E1]; see also [E2, E7] and E9 outside brackets", r); len(bad) != 1 || bad[0] != "E7" {
