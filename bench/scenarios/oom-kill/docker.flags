@@ -1,1 +1,1 @@
---memory=64m --memory-swap=64m
+--memory=64m --memory-swap=64m --oom-score-adj=-500

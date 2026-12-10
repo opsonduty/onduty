@@ -14,8 +14,13 @@ cat >> /var/log/nginx/error.log <<'LOG'
 LOG
 sh -c 'echo 1000 > /proc/self/oom_score_adj; exec nginx'
 sleep 1
-# The report job (tail /dev/zero grows without bound).
-tail /dev/zero
+# The report job (tail /dev/zero grows without bound). The container starts at
+# oom_score_adj=-500 to protect PID 1 and docker exec probes; the job raises
+# itself back to 0. OOM badness is about rss + adj*limit_pages/1000: nginx at
+# 1000 (~1k + 16k pages) outranks the job at 0 (up to ~16k pages), which
+# outranks everything at -500. Any higher value for the job would kill it
+# before nginx.
+sh -c 'echo 0 > /proc/self/oom_score_adj; exec tail /dev/zero'
 echo "$(date -Is) cron[90]: report job exited with status $?" >> /var/log/app.log
 touch /tmp/onduty-ready
 exec sleep infinity

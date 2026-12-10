@@ -53,10 +53,12 @@ for s in "${scenarios[@]}"; do
 
   docker rm -f "$name" >/dev/null 2>&1
   # shellcheck disable=SC2046
-  docker run -d --name "$name" \
+  if ! runerr=$(docker run -d --name "$name" \
     -v "$OUT/onduty:/usr/local/bin/onduty:ro" \
     $(cat "$dir/docker.flags" 2>/dev/null) \
-    "$img" >/dev/null || { results+=("FAIL  $s  (docker run failed)"); echo FAIL; continue; }
+    "$img" 2>&1 >/dev/null); then
+    results+=("FAIL  $s  (docker run failed: $(echo "$runerr" | tail -1))"); echo FAIL; continue
+  fi
 
   ready=0
   for _ in $(seq 1 60); do
@@ -72,6 +74,13 @@ for s in "${scenarios[@]}"; do
   fi
 
   docker exec ${AS_USER:+-u "$AS_USER"} "$name" onduty diagnose --no-llm --format json >"$report" 2>"$RUNOUT/$s.stderr"
+  rc=$?
+  if [ ! -s "$report" ]; then
+    results+=("FAIL  $s  (onduty produced no report: exit $rc, report file $( [ -e "$report" ] && echo empty || echo missing ): $(head -c 300 "$RUNOUT/$s.stderr" 2>/dev/null | tr '\n' ' '))")
+    echo FAIL
+    [ "${KEEP:-0}" = 1 ] || docker rm -f "$name" >/dev/null 2>&1
+    continue
+  fi
   if verdict=$("$OUT/score" "$dir/expected.yaml" "$report" 2>&1); then
     pass=$((pass + 1)); results+=("PASS  $s  $verdict"); echo PASS
   else
