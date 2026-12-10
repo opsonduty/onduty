@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -61,5 +63,63 @@ func TestFilesystemsNoGrowth(t *testing.T) {
 	f := collectFilesystems(context.Background(), env)
 	if r := f.Records[0].Fields; r["growing"] != false || r["top_file"] != nil {
 		t.Errorf("static disk: %v", r)
+	}
+}
+
+// TestHungNetworkMountDoesNotBlock: statfs on a hard-mounted NFS share
+// whose server is gone never returns. onduty gives up on that mount, reports
+// the others and says which mount did not answer.
+func TestHungNetworkMountDoesNotBlock(t *testing.T) {
+	env := testEnv(t, map[string]string{"/proc/self/mountinfo": "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n40 22 0:50 / /mnt/backup rw - nfs4 nas:/export/backup rw\n"}, nil)
+	env.Vis = NewVisibility()
+	env.StatfsTimeout = 50 * time.Millisecond
+	env.DiskSample = time.Millisecond
+	block := make(chan struct{})
+	defer close(block)
+	var calls atomic.Int32
+	env.Statfs = func(p string) (FSStat, error) {
+		if p == "/mnt/backup" {
+			calls.Add(1)
+			<-block // a hung NFS server
+		}
+		return FSStat{Blocks: 1000, Bfree: 600, Bavail: 550, Bsize: 4096, Files: 100, Ffree: 90}, nil
+	}
+	start := time.Now()
+	f := collectFilesystems(context.Background(), env)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("took %v", d)
+	}
+	if len(f.Records) != 1 || f.Records[0].Fields["mount"] != "/" {
+		t.Fatalf("records: %+v", f.Records)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("the hung mount was tried %d times; once is enough", n)
+	}
+	_, limits := env.Vis.Snapshot()
+	if len(limits) != 1 || !strings.Contains(limits[0], "/mnt/backup (nfs4 nas:/export/backup) did not answer") {
+		t.Errorf("limits: %v", limits)
+	}
+}
+
+// TestRunAllDeadline: a collector blocked in a syscall that cannot be
+// cancelled must not stop the report; the others' facts are kept.
+func TestRunAllDeadline(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	env := &Env{CollectTimeout: 50 * time.Millisecond}
+	cs := []Collector{
+		{"quick", func(context.Context, *Env) *Fact { f := newFact("quick"); f.add(map[string]any{"ok": true}); return f }},
+		{"stuck", func(context.Context, *Env) *Fact { <-block; return newFact("stuck") }},
+	}
+	start := time.Now()
+	facts := RunAll(context.Background(), env, cs)
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("took %v", d)
+	}
+	if facts["quick"] == nil || len(facts["quick"].Records) != 1 {
+		t.Errorf("quick fact lost: %+v", facts["quick"])
+	}
+	if s := facts["stuck"]; s == nil || s.Status != StatusError || !strings.Contains(s.Note, "timed out") {
+		t.Errorf("stuck fact: %+v", s)
 	}
 }

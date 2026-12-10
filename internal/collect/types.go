@@ -100,22 +100,31 @@ type Env struct {
 	Offline bool
 	// Vis records what could not be seen (permissions). May be nil.
 	Vis *Visibility
+	// StatfsTimeout bounds each statfs: a hard-mounted NFS/CIFS share whose
+	// server is gone blocks it forever (0: no bound).
+	StatfsTimeout time.Duration
+	// CollectTimeout bounds the whole collection: RunAll returns what it
+	// has when it passes, and marks collectors still running as timed out
+	// (0: no bound).
+	CollectTimeout time.Duration
 }
 
 // DefaultEnv returns an Env for the real machine.
 func DefaultEnv() *Env {
 	vis := NewVisibility()
 	return &Env{
-		Vis:        vis,
-		Runner:     NewRunner(),
-		Files:      &FileReader{Vis: vis},
-		Statfs:     statfs,
-		Sleep:      sleepCtx,
-		Now:        time.Now,
-		SelfPID:    os.Getpid(),
-		CPUSample:  time.Second,
-		DiskSample: 5 * time.Second,
-		DNSProbe:   dnsProbe,
+		Vis:            vis,
+		Runner:         NewRunner(),
+		Files:          &FileReader{Vis: vis},
+		Statfs:         statfs,
+		StatfsTimeout:  3 * time.Second,
+		CollectTimeout: 45 * time.Second,
+		Sleep:          sleepCtx,
+		Now:            time.Now,
+		SelfPID:        os.Getpid(),
+		CPUSample:      time.Second,
+		DiskSample:     5 * time.Second,
+		DNSProbe:       dnsProbe,
 	}
 }
 
@@ -171,10 +180,20 @@ func Default() []Collector {
 
 // RunAll runs collectors concurrently. A collector that panics yields an
 // error fact; it never takes the run down.
+//
+// With env.CollectTimeout set, RunAll returns when it passes even if some
+// collectors are still blocked (a syscall on a hung network mount cannot be
+// cancelled): their facts are errors saying so, the rest are kept.
 func RunAll(ctx context.Context, env *Env, cs []Collector) Facts {
 	out := make(Facts, len(cs))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	closed := false
+	if env.CollectTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, env.CollectTimeout)
+		defer cancel()
+	}
 	for _, c := range cs {
 		wg.Add(1)
 		go func(c Collector) {
@@ -193,10 +212,34 @@ func RunAll(ctx context.Context, env *Env, cs []Collector) Facts {
 			}
 			f.Name = c.Name
 			mu.Lock()
-			out[c.Name] = f
+			if !closed {
+				out[c.Name] = f
+			}
 			mu.Unlock()
 		}(c)
 	}
-	wg.Wait()
-	return out
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	var deadline <-chan time.Time
+	if env.CollectTimeout > 0 {
+		t := time.NewTimer(env.CollectTimeout + time.Second) // a second for collectors to return on ctx
+		defer t.Stop()
+		deadline = t.C
+	}
+	select {
+	case <-done:
+	case <-deadline:
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	closed = true
+	res := make(Facts, len(cs))
+	for _, c := range cs {
+		if f, ok := out[c.Name]; ok {
+			res[c.Name] = f
+		} else {
+			res[c.Name] = newFact(c.Name).fail(fmt.Errorf("timed out after %s (blocked, e.g. on a hung network mount)", env.CollectTimeout))
+		}
+	}
+	return res
 }

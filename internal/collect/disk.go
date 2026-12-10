@@ -75,16 +75,47 @@ type fsSample struct {
 	st FSStat
 }
 
-func sampleFilesystems(env *Env, mounts []mount) map[string]fsSample {
+// errStatfsHung: statfs did not return within env.StatfsTimeout.
+var errStatfsHung = errors.New("statfs did not return")
+
+// statfsBounded calls env.Statfs, giving up after env.StatfsTimeout. The
+// blocked call cannot be cancelled; its goroutine ends with the process.
+func statfsBounded(env *Env, path string) (FSStat, error) {
+	if env.StatfsTimeout <= 0 {
+		return env.Statfs(path)
+	}
+	type res struct {
+		st  FSStat
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() { st, err := env.Statfs(path); ch <- res{st, err} }()
+	t := time.NewTimer(env.StatfsTimeout)
+	defer t.Stop()
+	select {
+	case r := <-ch:
+		return r.st, r.err
+	case <-t.C:
+		return FSStat{}, errStatfsHung
+	}
+}
+
+// sampleFilesystems statfs's every real mount once. Mounts in hung (by
+// mountpoint) are skipped; a mount that does not answer is added to it.
+func sampleFilesystems(env *Env, mounts []mount, hung map[string]string) map[string]fsSample {
 	out := map[string]fsSample{}
 	for _, m := range mounts {
-		if pseudoFS[m.fstype] || m.readOnly {
+		if pseudoFS[m.fstype] || m.readOnly || hung[m.mountpoint] != "" {
 			continue
 		}
 		if _, dup := out[m.dev]; dup {
 			continue
 		}
-		st, err := env.Statfs(m.mountpoint)
+		st, err := statfsBounded(env, m.mountpoint)
+		if errors.Is(err, errStatfsHung) {
+			hung[m.mountpoint] = m.fstype + " " + m.source
+			continue
+		}
 		env.vis().deniedIfPermission(m.mountpoint, err)
 		if err != nil || st.Blocks == 0 {
 			continue
@@ -102,13 +133,19 @@ func collectFilesystems(ctx context.Context, env *Env) *Fact {
 	}
 	mounts := parseMountinfo(b)
 	t0 := env.Now()
-	first := sampleFilesystems(env, mounts)
+	hung := map[string]string{}
+	defer func() {
+		for mp, what := range hung {
+			env.vis().limit(fmt.Sprintf("filesystems: %s (%s) did not answer statfs within %s: a hung network mount? Not checked", mp, what, env.StatfsTimeout))
+		}
+	}()
+	first := sampleFilesystems(env, mounts, hung)
 	second := first
 	if env.DiskSample > 0 {
 		if err := env.Sleep(ctx, env.DiskSample); err != nil {
 			return f.fail(err)
 		}
-		second = sampleFilesystems(env, mounts)
+		second = sampleFilesystems(env, mounts, hung)
 	}
 	elapsed := env.Now().Sub(t0).Seconds()
 
