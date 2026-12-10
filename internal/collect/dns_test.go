@@ -33,6 +33,9 @@ func TestDNSDeadServer(t *testing.T) {
 	if !strings.Contains(r["first_error"].(string), "192.0.2.53: no answer") {
 		t.Errorf("first_error: %v", r["first_error"])
 	}
+	if ev := f.Records[0].Evidence; len(ev) == 0 || ev[0].Source != "/etc/resolv.conf" || !strings.Contains(ev[0].Excerpt, "nameserver 192.0.2.53") {
+		t.Errorf("resolv.conf is the first evidence: %+v", ev)
+	}
 }
 
 func TestDNSNoRouteIsNotDNS(t *testing.T) {
