@@ -8,6 +8,8 @@
 #   KEEP=1 bench/run.sh ...   # keep containers and reports for debugging
 #   DISTRO=almalinux:9 bench/run.sh   # base image (default debian:12)
 #   AS_USER=nobody bench/run.sh       # run onduty as this user inside the container
+#   MAX_SETUP_RETRIES=0 bench/run.sh  # no restart of a scenario whose container dies
+#                                     # before it is ready (default 2; retries are logged)
 #
 # A scenario directory may hold docker.flags (extra docker run flags),
 # docker.network (run on a user-defined network) and run.user (always run
@@ -27,6 +29,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DISTRO="${DISTRO:-debian:12}"
 SCEN_DIR="${SCEN_DIR:-bench/scenarios}"
+MAX_SETUP_RETRIES="${MAX_SETUP_RETRIES:-2}"
 case "$SCEN_DIR" in /*) SCEN="$SCEN_DIR" ;; *) SCEN="$ROOT/$SCEN_DIR" ;; esac
 [ -d "$SCEN" ] || { echo "SCEN_DIR $SCEN_DIR: no such directory"; exit 2; }
 SET="$(basename "$SCEN")"
@@ -80,7 +83,6 @@ for s in "${scenarios[@]}"; do
     results+=("FAIL  $s  (docker build failed, see $RUNOUT/$s.build.log)"); echo FAIL; continue
   fi
 
-  docker rm -f "$name" >/dev/null 2>&1
   # docker.network: run on a user-defined network (Docker's embedded DNS,
   # 127.0.0.11, exists only there). run.user: run onduty as this user
   # whatever AS_USER says (a scenario about non-root runs).
@@ -90,26 +92,45 @@ for s in "${scenarios[@]}"; do
     netflag=(--network "$PREFIX-net")
   fi
   runuser="$(cat "$dir/run.user" 2>/dev/null)"; runuser="${runuser:-${AS_USER:-}}"
-  # shellcheck disable=SC2046
-  if ! runerr=$(docker run -d --name "$name" "${netflag[@]}" \
-    -v "$OUT/onduty:/usr/local/bin/onduty:ro" \
-    $(cat "$dir/docker.flags" 2>/dev/null) \
-    "$img" 2>&1 >/dev/null); then
-    results+=("FAIL  $s  (docker run failed: $(echo "$runerr" | tail -1))"); echo FAIL; continue
-  fi
 
-  ready=0
-  for _ in $(seq 1 60); do
-    if docker exec "$name" test -f /tmp/onduty-ready 2>/dev/null; then ready=1; break; fi
-    sleep 1
-  done
-  if [ $ready = 0 ]; then
+  # Start the scenario and wait for setup.sh to say it is ready. A container
+  # that dies first (the OOM scenarios' own memory hog can take the whole
+  # container down: exit 137) is a harness flake, not a detection miss: it
+  # is started again, at most MAX_SETUP_RETRIES times, and the retry is
+  # logged (in the result line and $s.notready.<attempt>.log).
+  ready=0 died=0 retried=() runfail=""
+  for attempt in $(seq 1 $((MAX_SETUP_RETRIES + 1))); do
+    docker rm -f "$name" >/dev/null 2>&1
+    # shellcheck disable=SC2046
+    if ! runerr=$(docker run -d --name "$name" "${netflag[@]}" \
+      -v "$OUT/onduty:/usr/local/bin/onduty:ro" \
+      $(cat "$dir/docker.flags" 2>/dev/null) \
+      "$img" 2>&1 >/dev/null); then
+      runfail="$(echo "$runerr" | tail -1)"; break
+    fi
+    died=0
+    for _ in $(seq 1 60); do
+      if docker exec "$name" test -f /tmp/onduty-ready 2>/dev/null; then ready=1; break; fi
+      if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != true ]; then died=1; break; fi
+      sleep 1
+    done
+    [ $ready = 1 ] && break
     { docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oomkilled={{.State.OOMKilled}}' "$name"
-      docker logs --tail 50 "$name"; } >"$RUNOUT/$s.notready.log" 2>&1
-    results+=("FAIL  $s  (scenario never became ready, see $RUNOUT/$s.notready.log)"); echo FAIL
+      docker logs --tail 50 "$name"; } >"$RUNOUT/$s.notready.$attempt.log" 2>&1
+    [ $died = 1 ] || break # alive but never ready: a broken scenario, not a flake
+    retried+=("$(docker inspect -f 'exit {{.State.ExitCode}}, oomkilled={{.State.OOMKilled}}' "$name" 2>/dev/null)")
+    echo "    $s: container died before it was ready (${retried[-1]}), attempt $attempt of $((MAX_SETUP_RETRIES + 1))" >&2
+  done
+  if [ -n "$runfail" ]; then
+    results+=("FAIL  $s  (docker run failed: $runfail)"); echo FAIL; continue
+  fi
+  if [ $ready = 0 ]; then
+    results+=("FAIL  $s  (scenario never became ready after $attempt attempt(s), see $RUNOUT/$s.notready.$attempt.log)"); echo FAIL
     [ "${KEEP:-0}" = 1 ] || docker rm -f "$name" >/dev/null 2>&1
     continue
   fi
+  note=""
+  [ ${#retried[@]} -gt 0 ] && note="  [setup retried ${#retried[@]}x: container died before ready: ${retried[*]}]"
 
   docker exec ${runuser:+-u "$runuser"} "$name" onduty diagnose --no-llm --format json >"$report" 2>"$RUNOUT/$s.stderr"
   rc=$?
@@ -120,9 +141,9 @@ for s in "${scenarios[@]}"; do
     continue
   fi
   if verdict=$("$OUT/score" "${SCORE_FLAGS[@]}" "$dir/expected.yaml" "$report" 2>&1); then
-    pass=$((pass + 1)); results+=("PASS  $s  $verdict"); echo PASS
+    pass=$((pass + 1)); results+=("PASS  $s  $verdict$note"); echo PASS
   else
-    results+=("FAIL  $s  $verdict"); echo FAIL
+    results+=("FAIL  $s  $verdict$note"); echo FAIL
   fi
   [ "${KEEP:-0}" = 1 ] || docker rm -f "$name" >/dev/null 2>&1
 done
