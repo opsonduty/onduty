@@ -1,0 +1,4 @@
+# resolv.conf points at a nameserver that does not answer; every lookup fails.
+finding: dns-resolver-broken
+keywords: ["192.0.2.53"]
+exact: true

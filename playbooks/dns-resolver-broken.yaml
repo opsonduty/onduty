@@ -1,0 +1,26 @@
+id: dns-resolver-broken
+title: DNS resolution broken
+severity: critical
+fact: dns
+# No configured nameserver answered a query; servers skipped because there
+# is no route at all are a network problem, not a DNS one.
+when:
+  - ok_count == 0
+  - failed_count > 0
+finding: >-
+  DNS resolution is broken: no configured nameserver ({{.nameservers}}) answers. {{.first_error}}
+  {{- if .resolv_conf_problem}}. {{.resolv_conf_problem}}{{end}}
+  {{- if .log_hits}}. Applications logged {{.log_hits}} resolution failure(s), last: {{.last_hit}}{{end}}
+root_cause: >-
+  {{if .resolv_conf_problem}}{{.resolv_conf_problem}}, so the resolver falls back to 127.0.0.1, where
+  nothing answers.
+  {{- else if .no_listener}}/etc/resolv.conf points at a local resolver ({{.no_listener}}: systemd-resolved,
+  dnsmasq, unbound...) that is not running, so every lookup fails.
+  {{- else}}The nameserver(s) in /etc/resolv.conf ({{.nameservers}}) do not answer: the resolver is down,
+  the address is wrong (left over from another network or provider, or written by a DHCP, cloud-init
+  or netplan change), or a firewall blocks port 53.{{end}} Everything that connects by name fails:
+  package updates, outbound APIs, mail delivery, database hosts given by name, certificate renewal.
+next_steps:
+  - "Confirm by hand: getent hosts example.com; then query each server directly: dig @{{.nameservers}} example.com (or nslookup example.com SERVER)"
+  - "{{if .no_listener}}Start the local resolver: sudo systemctl status systemd-resolved (or dnsmasq/unbound){{else}}Check how /etc/resolv.conf is generated before editing it (ls -l /etc/resolv.conf: systemd-resolved, NetworkManager, netplan, cloud-init or resolvconf will overwrite manual edits){{end}}"
+  - "Point it at a working resolver (your provider's, or the one DHCP gives) through that tool, and test again with getent hosts"

@@ -1,0 +1,71 @@
+package collect
+
+import (
+	"context"
+	"errors"
+	"net"
+	"strings"
+	"testing"
+)
+
+const routeHeader = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+
+func TestDNSDeadServer(t *testing.T) {
+	env := testEnv(t, map[string]string{
+		"/etc/resolv.conf": "# generated\nnameserver 192.0.2.53\nnameserver 127.0.0.53\nsearch example.test\n",
+		"/proc/net/route":  routeHeader + "eth0\t00000000\t010011AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n",
+		"/proc/net/udp":    "  sl  local_address rem_address   st\n",
+		"/var/log/app.log": "2026-12-10 worker: curl: (6) Could not resolve host: api.example.test\n",
+	}, nil)
+	env.DNSProbe = func(_ context.Context, s string) error {
+		if s == "192.0.2.53" {
+			return errors.New("no answer (timed out after 2 tries of 2s)")
+		}
+		t.Errorf("probed %s: a loopback server with no listener needs no probe", s)
+		return nil
+	}
+	f := collectDNS(context.Background(), env)
+	r := f.Records[0].Fields
+	if r["ok_count"] != 0 || r["failed_count"] != 2 || r["no_listener"] != "127.0.0.53" || r["log_hits"] != 1 {
+		t.Fatalf("record: %v", r)
+	}
+	if !strings.Contains(r["first_error"].(string), "192.0.2.53: no answer") {
+		t.Errorf("first_error: %v", r["first_error"])
+	}
+}
+
+func TestDNSNoRouteIsNotDNS(t *testing.T) {
+	env := testEnv(t, map[string]string{
+		"/etc/resolv.conf": "nameserver 192.0.2.53\n",
+		"/proc/net/route":  routeHeader, // no default route
+	}, nil)
+	env.DNSProbe = func(context.Context, string) error { t.Error("probed without a route"); return nil }
+	r := collectDNS(context.Background(), env).Records[0].Fields
+	if r["failed_count"] != 0 || r["skipped_count"] != 1 {
+		t.Fatalf("record: %v", r)
+	}
+}
+
+func TestDNSProbePacket(t *testing.T) {
+	for rcode, wantErr := range map[byte]string{0: "", 2: "SERVFAIL"} {
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Skip(err)
+		}
+		go func(rc byte) {
+			buf := make([]byte, 512)
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil || n < 12 {
+				return
+			}
+			buf[2] |= 0x80
+			buf[3] = buf[3]&0xf0 | rc
+			_, _ = pc.WriteTo(buf[:n], addr)
+		}(rcode)
+		err = dnsProbeAddr(context.Background(), pc.LocalAddr().String())
+		pc.Close()
+		if wantErr == "" && err != nil || wantErr != "" && (err == nil || !strings.Contains(err.Error(), wantErr)) {
+			t.Errorf("rcode %d: err = %v, want %q", rcode, err, wantErr)
+		}
+	}
+}

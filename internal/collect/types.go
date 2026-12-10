@@ -93,6 +93,8 @@ type Env struct {
 	// DiskSample is the gap between the two filesystem usage samples that
 	// detect a disk filling up (0: one sample, no growth detection).
 	DiskSample time.Duration
+	// DNSProbe sends one DNS query to a nameserver; nil disables DNS checks.
+	DNSProbe func(ctx context.Context, server string) error
 	// Vis records what could not be seen (permissions). May be nil.
 	Vis *Visibility
 }
@@ -110,6 +112,7 @@ func DefaultEnv() *Env {
 		SelfPID:    os.Getpid(),
 		CPUSample:  time.Second,
 		DiskSample: 5 * time.Second,
+		DNSProbe:   dnsProbe,
 	}
 }
 
@@ -153,6 +156,7 @@ func Default() []Collector {
 		{"mysql", collectMySQL},
 		{"php_fpm", collectPHPFPM},
 		{"mail_queue", collectMailQueue},
+		{"dns", collectDNS},
 	}
 }
 
