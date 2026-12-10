@@ -7,7 +7,7 @@ Require docker
 Set Shell bash
 Set FontSize 14
 Set Width 1400
-Set Height 960
+Set Height 640
 Set Padding 20
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 45ms

@@ -7,6 +7,11 @@
 # Builds onduty, starts the scenario container as "onduty-demo" (hostname
 # web1, onduty bind-mounted read-only), renders demo/onduty.tape and removes
 # the container. Nothing outside the container is broken.
+#
+# If vhs fails with "could not start browser" (Ubuntu 24.04+ restricts the
+# unprivileged user namespaces Chromium's sandbox needs), run it as
+# VHS_NO_SANDBOX=true demo/record.sh: the browser only renders vhs's local
+# terminal page.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

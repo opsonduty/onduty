@@ -6,6 +6,8 @@
 
 **A senior sysadmin on call for every Linux box.**
 
+![onduty diagnosing a server where nginx will not start: it names the typo in the config file and cites the error log](demo/onduty.gif)
+
 onduty diagnoses a plain Linux server (VPS, cloud VM, bare metal, cPanel/Plesk
 host) with nothing installed: one static binary, no agents, no database, no
 observability stack. It collects facts read-only, runs deterministic playbooks,
