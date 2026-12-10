@@ -1,6 +1,7 @@
 # Real onduty output from six bench scenarios (bench/scenarios/<name>),
 # debian:12 containers, run as root: onduty diagnose --no-llm --format terminal
 # (no TTY, so no colors). Captured 2026-12-10 at commit 85a3d72. Unedited.
+# ssl-expiring recaptured 2026-12-10 at commit 0885590, after the days-left rounding fix.
 
 ======================================================================
 == scenario: nginx-crashed
@@ -187,13 +188,13 @@ LLM summary disabled (--no-llm).
 == scenario: ssl-expiring
 ======================================================================
 
-onduty  8512f5f1013a
-Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs · 2026-12-10 21:01 UTC
+onduty  52082d891e44
+Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d2h · 2 CPUs · 2026-12-10 22:10 UTC
 
 1 problem found: 1 critical, 0 warning, 0 info.
 
 1. CRITICAL TLS certificate expiring or expired
-   Certificate for shop.example.test expires in 2 days (2026-12-13): /etc/ssl/shop/fullchain.pem
+   Certificate for shop.example.test expires in 3 days (2026-12-13): /etc/ssl/shop/fullchain.pem
 
    Likely root cause
    The certificate is not being renewed (it is self-signed, so nothing renews it automatically). With certbot this usually means the renewal timer is not running or the ACME challenge fails; otherwise it is renewed by hand and was forgotten. Referenced by /etc/nginx/conf.d/shop.conf: ssl_certificate /etc/ssl/shop/fullchain.pem;.
@@ -207,7 +208,7 @@ Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs �
    [E1] /etc/ssl/shop/fullchain.pem
         subject=CN=shop.example.test
         issuer=CN=shop.example.test
-        notAfter=Sun, 13 Dec 2026 21:00:32 UTC (3.0 days from now)
+        notAfter=Sun, 13 Dec 2026 22:09:54 UTC (3.0 days from now)
         referenced by /etc/nginx/conf.d/shop.conf: ssl_certificate /etc/ssl/shop/fullchain.pem;
 
 Not checked: systemd_failed (systemctl not installed (no systemd))
