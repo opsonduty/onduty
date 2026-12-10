@@ -110,6 +110,19 @@ Run it with `SCEN_DIR=bench/blind bench/matrix.sh`.
 them. Needs Docker. Runs are parallel-safe: each gets its own container names
 and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
 
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ricmmartins/onduty/main/install.sh | sh
+```
+
+Downloads the static binary for your CPU (linux amd64 or arm64) from the
+latest release, verifies its SHA-256 against the release's `checksums.txt`
+and installs it to `~/.local/bin`. No root needed. Pin a version with
+`ONDUTY_VERSION=v0.1.0`, choose the directory with `ONDUTY_INSTALL_DIR`.
+Prefer to read it first? Download `install.sh`, read it, then run it. Or
+build from source with `make build`.
+
 ## Usage
 
 ```sh
