@@ -290,3 +290,29 @@ func TestServicesSystemdDaemonErrorWins(t *testing.T) {
 		t.Errorf("fallback last_error = %q", r["last_error"])
 	}
 }
+
+// TestOOMOldKernelFormat: kernels before 5.0 (CentOS/CloudLinux 7, Ubuntu
+// 18.04) log "Kill process ... or sacrifice child" then "Killed process";
+// each kill is counted once, and a memory cgroup kill is recognised.
+func TestOOMOldKernelFormat(t *testing.T) {
+	log := `[Thu Dec 10 10:00:00 2026] java invoked oom-killer: gfp_mask=0x14200ca, order=0, oom_score_adj=0
+[Thu Dec 10 10:00:00 2026] Out of memory: Kill process 4300 (java) score 912 or sacrifice child
+[Thu Dec 10 10:00:00 2026] Killed process 4300 (java) total-vm:4194304kB, anon-rss:3145728kB, file-rss:0kB, shmem-rss:0kB
+[Thu Dec 10 10:05:00 2026] Memory cgroup out of memory: Kill process 77 (php-fpm) score 1000 or sacrifice child
+[Thu Dec 10 10:05:00 2026] Killed process 77 (php-fpm) total-vm:524288kB, anon-rss:262144kB, file-rss:0kB
+[Thu Dec 10 10:06:00 2026] Out of memory: Killed process 4400 (java) total-vm:4194304kB, anon-rss:3145728kB
+`
+	ev := parseOOMLines(log)
+	if len(ev) != 3 {
+		t.Fatalf("events: %+v", ev)
+	}
+	if ev[0].pid != "4300" || ev[0].process != "java" || ev[0].memcg {
+		t.Errorf("old global kill: %+v", ev[0])
+	}
+	if ev[1].process != "php-fpm" || !ev[1].memcg {
+		t.Errorf("old memcg kill: %+v", ev[1])
+	}
+	if ev[2].pid != "4400" || ev[2].memcg {
+		t.Errorf("new-format kill: %+v", ev[2])
+	}
+}

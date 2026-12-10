@@ -32,21 +32,40 @@ func collectMemory(_ context.Context, env *Env) *Fact {
 	return f
 }
 
-// Kernel OOM-killer lines, e.g.
+// Kernel OOM-killer lines. Linux 5.0+ logs one line per kill:
 //
 //	Out of memory: Killed process 1234 (java) total-vm:...
 //	Memory cgroup out of memory: Killed process 99 (tail) ...
-var oomLineRe = regexp.MustCompile(`(?i)out of memory: Killed process (\d+) \(([^)]+)\)`)
+//
+// Older kernels (CentOS/CloudLinux 7, Ubuntu 18.04) log two:
+//
+//	Memory cgroup out of memory: Kill process 99 (tail) score 1000 or sacrifice child
+//	Killed process 99 (tail) total-vm:...
+//
+// "Killed process" is in both, once per kill; the old "Kill process" header
+// says whether it was a memory cgroup limit.
+var (
+	oomKilledRe = regexp.MustCompile(`Killed process (\d+) \(([^)]+)\)`)
+	oomHeaderRe = regexp.MustCompile(`(?i)(memory cgroup )?out of memory: Kill process (\d+) \(`)
+)
 
 type oomEvent struct {
 	pid, process, line string
+	memcg              bool // killed for a memory cgroup limit
 }
 
 func parseOOMLines(log string) []oomEvent {
 	var out []oomEvent
+	memcg := map[string]bool{} // pid -> old-style header said memory cgroup
 	for _, l := range strings.Split(log, "\n") {
-		if m := oomLineRe.FindStringSubmatch(l); m != nil {
-			out = append(out, oomEvent{pid: m[1], process: m[2], line: strings.TrimSpace(l)})
+		if m := oomHeaderRe.FindStringSubmatch(l); m != nil {
+			memcg[m[2]] = m[1] != ""
+			continue
+		}
+		if m := oomKilledRe.FindStringSubmatch(l); m != nil {
+			mc := strings.Contains(strings.ToLower(l), "memory cgroup out of memory") || memcg[m[1]]
+			delete(memcg, m[1])
+			out = append(out, oomEvent{pid: m[1], process: m[2], line: strings.TrimSpace(l), memcg: mc})
 		}
 	}
 	return out
@@ -108,7 +127,7 @@ func collectOOMKills(ctx context.Context, env *Env) *Fact {
 			f.add(map[string]any{
 				"source": "kernel", "process": p, "pid": last.pid, "count": len(evs),
 				"cgroup": "", "unit": "", "memory_limit": "", "line": last.line,
-				"cgroup_limit": strings.Contains(strings.ToLower(last.line), "memory cgroup out of memory"),
+				"cgroup_limit": last.memcg,
 			}, Evidence{Source: res.Cmd + "  | grep 'Killed process'", Excerpt: strings.Join(lines, "\n")})
 		}
 	}
