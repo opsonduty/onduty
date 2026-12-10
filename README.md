@@ -85,6 +85,27 @@ same limit), so onduty says it cannot name the holder without root. Every
 report lists what it could not see under "Limited visibility". As non-root, the kernel log is also unavailable (`dmesg` is
 restricted), so OOM kills are found through cgroup counters, without process names.
 
+### Blind holdout: 10/12 on 4 distros
+
+`bench/blind/` holds 12 scenarios written by someone who had not read
+onduty's playbooks or code, only the public spec. onduty is never tuned
+against them, so they measure how well it generalises to breakages it was
+not built for. A scenario that gets fixed is "burned": it moves to
+`bench/scenarios/` as `blind-burned-*` and no longer counts (3 so far).
+
+| | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
+|---|---|---|---|---|
+| **blind score** | **10/12** | **10/12** | **10/12** | **10/12** |
+
+Misses (same on all four distros):
+
+- **memory-thrashing**: a process thrashing under its cgroup memory limit.
+  onduty has no memory-pressure check yet (only OOM kills).
+- **cron-backup-silent**: a database backup cron job (`db-backup`) failing
+  silently. onduty reports neither the job nor the cause (mysqldump).
+
+Run it with `SCEN_DIR=bench/blind bench/matrix.sh`.
+
 `bench/run.sh` runs one distro (`DISTRO=almalinux:9`), `bench/matrix.sh` all of
 them. Needs Docker. Runs are parallel-safe: each gets its own container names
 and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).

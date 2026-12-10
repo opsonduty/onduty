@@ -1,5 +1,10 @@
 # Blind holdout scenarios
 
+12 active scenarios live here. 15 were written; 3 are burned: once onduty was
+fixed against them they stopped being holdout and moved to `bench/scenarios/`
+as `blind-burned-*` (mysql-too-many-connections, php-fpm-exhausted,
+port-conflict).
+
 Written without reading `playbooks/`, `internal/`, `cmd/` or any existing
 `expected.yaml`. Finding ids come from the public spec (CLAUDE.md's playbook
 list and the scorer's documented ids); new failure classes use descriptive
