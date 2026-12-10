@@ -90,6 +90,9 @@ type Env struct {
 	SelfPID int
 	// CPUSample is how long process CPU usage is sampled for.
 	CPUSample time.Duration
+	// DiskSample is the gap between the two filesystem usage samples that
+	// detect a disk filling up (0: one sample, no growth detection).
+	DiskSample time.Duration
 	// Vis records what could not be seen (permissions). May be nil.
 	Vis *Visibility
 }
@@ -98,14 +101,15 @@ type Env struct {
 func DefaultEnv() *Env {
 	vis := NewVisibility()
 	return &Env{
-		Vis:       vis,
-		Runner:    NewRunner(),
-		Files:     &FileReader{Vis: vis},
-		Statfs:    statfs,
-		Sleep:     sleepCtx,
-		Now:       time.Now,
-		SelfPID:   os.Getpid(),
-		CPUSample: time.Second,
+		Vis:        vis,
+		Runner:     NewRunner(),
+		Files:      &FileReader{Vis: vis},
+		Statfs:     statfs,
+		Sleep:      sleepCtx,
+		Now:        time.Now,
+		SelfPID:    os.Getpid(),
+		CPUSample:  time.Second,
+		DiskSample: 5 * time.Second,
 	}
 }
 

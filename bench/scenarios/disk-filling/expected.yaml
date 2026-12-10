@@ -1,0 +1,5 @@
+# /data is only a few % full but a debug log grows 1 MiB/s: full in minutes.
+# The finding must name the growing file, not the bigger old archive.
+finding: disk-filling
+keywords: ["worker-debug.log"]
+exact: true

@@ -11,10 +11,13 @@ critical_if:
 order_by: -use_pct
 finding: >-
   {{.mount}} ({{.fstype}} on {{.source}}) is {{.use_pct}}% full: {{.avail_h}} free of {{.size_h}},
-  inodes {{.inode_pct}}% used
+  inodes {{.inode_pct}}% used{{if .growing}}, still growing {{.grow_rate_h}}{{end}}
+  {{- if .top_file}}. Largest recently written file: {{.top_file}} ({{.top_file_size_h}}{{if .top_file_writer}},
+  open in {{.top_file_writer}}{{end}}){{end}}
 root_cause: >-
   Something is writing to {{.mount}} faster than it is cleaned up (logs without rotation,
-  backups, uploads, caches, core dumps). Once it reaches 100% every write there fails with
+  backups, uploads, caches, core dumps){{if .top_file}}; the largest file written recently is
+  {{.top_file}}{{end}}. Once it reaches 100% every write there fails with
   "No space left on device", so services that log, write temp files or store data on
   {{.mount}} start erroring or crash.
 next_steps:

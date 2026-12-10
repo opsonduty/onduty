@@ -2,9 +2,13 @@ package collect
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Filesystem types that never fill up in a way an operator cares about
@@ -62,15 +66,22 @@ func unescapeOctal(s string) string {
 	return b.String()
 }
 
-func collectFilesystems(_ context.Context, env *Env) *Fact {
-	f := newFact("filesystems")
-	b, err := env.Files.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		return f.fail(err)
-	}
-	seen := map[string]bool{}
-	for _, m := range parseMountinfo(b) {
-		if pseudoFS[m.fstype] || m.readOnly || seen[m.dev] {
+// growMin is the smallest growth over the sample that counts as growing:
+// below it, a few log lines or a temp file would look like a trend.
+const growMin = 1 << 20
+
+type fsSample struct {
+	m  mount
+	st FSStat
+}
+
+func sampleFilesystems(env *Env, mounts []mount) map[string]fsSample {
+	out := map[string]fsSample{}
+	for _, m := range mounts {
+		if pseudoFS[m.fstype] || m.readOnly {
+			continue
+		}
+		if _, dup := out[m.dev]; dup {
 			continue
 		}
 		st, err := env.Statfs(m.mountpoint)
@@ -78,14 +89,44 @@ func collectFilesystems(_ context.Context, env *Env) *Fact {
 		if err != nil || st.Blocks == 0 {
 			continue
 		}
+		out[m.dev] = fsSample{m, st}
+	}
+	return out
+}
+
+func collectFilesystems(ctx context.Context, env *Env) *Fact {
+	f := newFact("filesystems")
+	b, err := env.Files.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return f.fail(err)
+	}
+	mounts := parseMountinfo(b)
+	t0 := env.Now()
+	first := sampleFilesystems(env, mounts)
+	second := first
+	if env.DiskSample > 0 {
+		if err := env.Sleep(ctx, env.DiskSample); err != nil {
+			return f.fail(err)
+		}
+		second = sampleFilesystems(env, mounts)
+	}
+	elapsed := env.Now().Sub(t0).Seconds()
+
+	seen := map[string]bool{}
+	for _, m := range mounts { // mountinfo order, for a stable report
+		cur, ok := second[m.dev]
+		if !ok || seen[m.dev] || cur.m.mountpoint != m.mountpoint {
+			continue
+		}
 		seen[m.dev] = true
+		st := cur.st
 		used := (st.Blocks - st.Bfree) * st.Bsize
 		avail := st.Bavail * st.Bsize
 		size := st.Blocks * st.Bsize
 		usePct := ceilPct(used, used+avail)
 		inodesUsed := st.Files - st.Ffree
 		inodePct := ceilPct(inodesUsed, st.Files)
-		f.add(map[string]any{
+		fields := map[string]any{
 			"mount":        m.mountpoint,
 			"fstype":       m.fstype,
 			"source":       m.source,
@@ -99,11 +140,138 @@ func collectFilesystems(_ context.Context, env *Env) *Fact {
 			"inodes_total": st.Files,
 			"inodes_used":  inodesUsed,
 			"inode_pct":    inodePct,
-		}, Evidence{
+			"growing":      false,
+		}
+		ev := []Evidence{{
 			Source: fmt.Sprintf("statfs(%s)  [same numbers as df -h / df -i]", m.mountpoint),
 			Excerpt: fmt.Sprintf("Filesystem  Type  Size  Used  Avail  Use%%  IUse%%  Mounted on\n%s  %s  %s  %s  %s  %d%%  %d%%  %s",
 				m.source, m.fstype, humanBytes(size), humanBytes(used), humanBytes(avail), usePct, inodePct, m.mountpoint),
-		})
+		}}
+		var since time.Time
+		if prev, ok := first[m.dev]; ok && elapsed > 0 {
+			usedBefore := (prev.st.Blocks - prev.st.Bfree) * prev.st.Bsize
+			if used >= usedBefore+growMin {
+				grew := used - usedBefore
+				rate := float64(grew) / elapsed
+				eta := float64(avail) / rate
+				fields["growing"] = true
+				fields["grew_bytes"] = grew
+				fields["grow_rate_h"] = humanBytes(uint64(rate)) + "/s"
+				fields["fill_eta_s"] = int64(eta)
+				fields["fill_eta_h"] = humanDuration(eta)
+				fields["sample_s"] = round1(elapsed)
+				ev = append(ev, Evidence{
+					Source: fmt.Sprintf("statfs(%s) sampled twice, %.1fs apart", m.mountpoint, elapsed),
+					Excerpt: fmt.Sprintf("used %s -> %s (+%s in %.1fs, %s/s); %s free: full in about %s at this rate",
+						humanBytes(usedBefore), humanBytes(used), humanBytes(grew), elapsed, humanBytes(uint64(rate)), humanBytes(avail), humanDuration(eta)),
+				})
+				since = t0.Add(-time.Second)
+			}
+		}
+		if since.IsZero() && (usePct >= 95 || inodePct >= 95) {
+			since = t0.Add(-time.Hour)
+		}
+		if !since.IsZero() {
+			if rf, rev := recentFile(ctx, env, m.mountpoint, since); rf != nil {
+				fields["top_file"] = rf.path
+				fields["top_file_size_h"] = humanBytes(uint64(rf.size))
+				fields["top_file_writer"] = rf.writer
+				ev = append(ev, *rev)
+			}
+		}
+		f.add(fields, ev...)
 	}
 	return f
+}
+
+type recent struct {
+	path   string
+	size   int64
+	mtime  time.Time
+	writer string
+}
+
+// recentFile names the largest file on mountpoint's filesystem modified
+// since `since`: first among files held open by processes (which also finds
+// deleted-but-open files and names the writer, like lsof), then by a bounded
+// metadata walk (like find -xdev -newermt). Nothing is opened or read.
+func recentFile(ctx context.Context, env *Env, mountpoint string, since time.Time) (*recent, *Evidence) {
+	root, err := env.Files.StatMeta(mountpoint)
+	if err != nil {
+		return nil, nil
+	}
+	dev, ok := devOf(root)
+	if !ok {
+		return nil, nil
+	}
+	var best *recent
+	consider := func(c recent) {
+		if c.mtime.Before(since) {
+			return
+		}
+		if best == nil || c.size > best.size || (c.size == best.size && best.writer == "" && c.writer != "") {
+			cc := c
+			best = &cc
+		}
+	}
+
+	// 1. Open files (cheap, names the writer).
+	hidden := false
+	writers := map[string]string{}
+	for _, pid := range listPIDs(env) {
+		if pid == env.SelfPID {
+			continue
+		}
+		dir := fmt.Sprintf("/proc/%d/fd", pid)
+		ents, err := env.Files.ReadDir(dir)
+		if err != nil {
+			hidden = true
+			continue
+		}
+		for _, e := range ents {
+			t, err := env.Files.Readlink(dir + "/" + e.Name())
+			if err != nil || !strings.HasPrefix(t, "/") || hasPrefix(t, []string{"/dev", "/proc", "/sys"}) {
+				continue
+			}
+			info, err := env.Files.StatFD(dir + "/" + e.Name())
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			if d, ok := devOf(info); !ok || d != dev {
+				continue
+			}
+			w := pid2name(env, pid)
+			if _, dup := writers[t]; !dup {
+				writers[t] = w
+			}
+			consider(recent{path: t, size: info.Size(), mtime: info.ModTime(), writer: writers[t]})
+		}
+	}
+	if hidden && os.Geteuid() != 0 {
+		env.vis().limit("disk: files held open by other users' processes are not visible, so the process writing to a filling disk may not be named")
+	}
+
+	// 2. Metadata walk of the filesystem, bounded in entries and time.
+	deadline := time.Now().Add(3 * time.Second)
+	walked, partial := 0, false
+	err = env.Files.WalkMeta(mountpoint, 200000, func() bool { return ctx.Err() != nil || time.Now().After(deadline) },
+		func(p string, info fs.FileInfo) {
+			walked++
+			consider(recent{path: p, size: info.Size(), mtime: info.ModTime(), writer: writers[p]})
+		})
+	if errors.Is(err, ErrWalkBudget) {
+		partial = true
+	}
+	if best == nil {
+		return nil, nil
+	}
+	ex := fmt.Sprintf("largest file modified since %s: %s  %s  modified %s",
+		since.Format("15:04:05"), humanBytes(uint64(best.size)), best.path, best.mtime.Format("15:04:05"))
+	if best.writer != "" {
+		ex += "\nheld open by " + best.writer
+	}
+	if partial {
+		ex += fmt.Sprintf("\n(walk stopped after %d files: the filesystem is larger than onduty scans)", walked)
+	}
+	return best, &Evidence{Source: fmt.Sprintf("/proc/*/fd and a metadata walk of %s  [like lsof +D / find -xdev -newermt]", mountpoint), Excerpt: ex}
 }

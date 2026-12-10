@@ -1,0 +1,29 @@
+id: disk-filling
+title: Filesystem filling up fast
+severity: warning
+fact: filesystems
+# Below the disk-full threshold, but at the rate measured over the sample
+# it will be full within the hour. The collector only reports growth of at
+# least 1 MiB over the sample, so a few log lines never count.
+when:
+  - growing == true
+  - use_pct < 95
+  - fill_eta_s <= 3600
+critical_if:
+  - fill_eta_s <= 900
+order_by: fill_eta_s
+finding: >-
+  {{.mount}} is {{.use_pct}}% full and growing {{.grow_rate_h}}: at this rate its {{.avail_h}} free
+  will be gone in about {{.fill_eta_h}}
+  {{- if .top_file}}. Largest file being written: {{.top_file}} ({{.top_file_size_h}}{{if .top_file_writer}},
+  open in {{.top_file_writer}}{{end}}){{end}}
+root_cause: >-
+  {{if .top_file}}{{.top_file}} is growing fast{{if .top_file_writer}} ({{.top_file_writer}} has it open){{end}}:
+  typically a log in debug mode or stuck in an error loop, a runaway export/backup/dump, or a temp file
+  that is never cleaned up.{{else}}Something is writing to {{.mount}} quickly (a log in debug mode or in an
+  error loop, a backup or dump, uploads, a cache).{{end}} When {{.mount}} reaches 100%, every write
+  there fails with "No space left on device".
+next_steps:
+  - "{{if .top_file}}Confirm it is still growing: ls -l {{.top_file}}; sleep 10; ls -l {{.top_file}}{{else}}Find what is growing: sudo find {{.mount}} -xdev -type f -mmin -5 -size +10M -exec ls -lh {} +{{end}}"
+  - "See who writes it: sudo lsof +D {{.mount}} 2>/dev/null | grep -E 'REG' | sort -k7 -n | tail"
+  - "Stop the cause first (log level, stuck job, retry loop). Truncate a log that is held open with : > file, not rm: removing it does not free the space until the writer restarts"
