@@ -231,6 +231,7 @@ synchronised, clock offset, "certificate not yet valid")
 make test    # gofmt check, go vet, go test ./...
 make bench   # benchmark scenarios
 bin/onduty facts   # hidden: dump raw collected facts as JSON
+demo/record.sh     # demo/onduty.gif with vhs, on the nginx-crashed scenario
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to add a playbook and scenario, and
