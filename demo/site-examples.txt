@@ -1,0 +1,216 @@
+# Real onduty output from six bench scenarios (bench/scenarios/<name>),
+# debian:12 containers, run as root: onduty diagnose --no-llm --format terminal
+# (no TTY, so no colors). Captured 2026-12-10 at commit 85a3d72. Unedited.
+
+======================================================================
+== scenario: nginx-crashed
+======================================================================
+
+onduty  34286b007b5e
+Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs · 2026-12-10 21:00 UTC
+
+1 problem found: 1 critical, 0 warning, 0 info.
+
+1. CRITICAL Service installed but not running
+   nginx is installed (/usr/sbin/nginx) but not running. Last error: 2026/12/10 20:59:43 [emerg] 8#8: unknown directive "locaton" in /etc/nginx/conf.d/shop.conf:4
+
+   Likely root cause
+   nginx failed to start or crashed. The most recent serious log entry is: 2026/12/10 20:59:43 [emerg] 8#8: unknown directive "locaton" in /etc/nginx/conf.d/shop.conf:4
+
+   Next steps (suggestions; nothing was run)
+   1) Validate the config: sudo nginx -t
+   2) Check how it is started on this box (init script, supervisor, container entrypoint)
+   3) Fix the cause, then start it
+
+   Evidence
+   [E1] /proc/*/comm
+        no process named nginx is running (binary /usr/sbin/nginx is installed)
+   [E2] /var/log/nginx/error.log
+        2026/12/10 20:59:43 [emerg] 8#8: unknown directive "locaton" in /etc/nginx/conf.d/shop.conf:4
+
+Not checked: certs (no TLS certificates referenced by nginx/apache/certbot config); systemd_failed (systemctl not installed (no systemd))
+Limited visibility (ran as root, uid 0; problems in what onduty could not see are not reported)
+  - kernel log: dmesg is not permitted (needs root or CAP_SYSLOG when kernel.dmesg_restrict=1); OOM kills are seen only through cgroup counters, without process names
+LLM summary disabled (--no-llm).
+
+======================================================================
+== scenario: disk-filling
+======================================================================
+
+onduty  89741b372dee
+Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs · 2026-12-10 21:00 UTC
+
+1 problem found: 0 critical, 1 warning, 0 info.
+
+1. WARNING  Filesystem filling up fast
+   /data is 11% full and growing 916K/s: at this rate its 918M free will be gone in about 17m5s. Largest file being written: /data/logs/worker-debug.log (67M, open in worker (pid 13))
+
+   Likely root cause
+   /data/logs/worker-debug.log is growing fast (worker (pid 13) has it open): typically a log in debug mode or stuck in an error loop, a runaway export/backup/dump, or a temp file that is never cleaned up. When /data reaches 100%, every write there fails with "No space left on device".
+
+   Next steps (suggestions; nothing was run)
+   1) Confirm it is still growing: ls -l /data/logs/worker-debug.log; sleep 10; ls -l /data/logs/worker-debug.log
+   2) See who writes it: sudo lsof +D /data 2>/dev/null | grep -E 'REG' | sort -k7 -n | tail
+   3) Stop the cause first (log level, stuck job, retry loop). Truncate a log that is held open with : > file, not rm: removing it does not free the space until the writer restarts
+
+   Evidence
+   [E1] statfs(/data)  [same numbers as df -h / df -i]
+        Filesystem  Type  Size  Used  Avail  Use%  IUse%  Mounted on
+        tmpfs  tmpfs  1.0G  106M  918M  11%  1%  /data
+   [E2] statfs(/data) sampled twice, 5.0s apart
+        used 102M -> 106M (+4.5M in 5.0s, 916K/s); 918M free: full in about 17m5s at this rate
+   [E3] /proc/*/fd and a metadata walk of /data  [like lsof +D / find -xdev -newermt]
+        largest file modified since 21:00:50: 67M  /data/logs/worker-debug.log  modified 21:00:56
+        held open by worker (pid 13)
+
+Not checked: certs (no TLS certificates referenced by nginx/apache/certbot config); systemd_failed (systemctl not installed (no systemd))
+Limited visibility (ran as root, uid 0; problems in what onduty could not see are not reported)
+  - kernel log: dmesg is not permitted (needs root or CAP_SYSLOG when kernel.dmesg_restrict=1); OOM kills are seen only through cgroup counters, without process names
+LLM summary disabled (--no-llm).
+
+======================================================================
+== scenario: oom-took-nginx
+======================================================================
+
+onduty  67eec02770f7
+Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs · 2026-12-10 21:01 UTC
+
+2 problems found: 2 critical, 0 warning, 0 info.
+
+1. CRITICAL Process killed by the OOM killer
+   The OOM killer (out of memory) fired 4 time(s) in cgroup /, memory limit 64M
+
+   Likely root cause
+   A process in cgroup / needed more memory than its cgroup memory limit (64M) allows (a container or systemd MemoryMax= limit, not the whole machine), so the kernel killed it. Either the workload grew (memory leak, traffic spike, oversized cache/heap/worker count) or the limit is too small for it.
+
+   Next steps (suggestions; nothing was run)
+   1) See what is using memory now: ps aux --sort=-rss | head -15
+   2) Read the full OOM report (it lists every process's memory at the time): journalctl -k -b | grep -B40 'Killed process'
+   3) Check the killed service's memory settings (heap size, workers, MemoryMax=) before adding RAM or raising limits
+
+   Evidence
+   [E1] /sys/fs/cgroup/memory.events.local
+        low 0
+        high 0
+        max 599
+        oom 4
+        oom_kill 4
+        oom_group_kill 0
+        sock_throttled 0
+        (/sys/fs/cgroup/memory.max = 67108864)
+
+2. CRITICAL Service installed but not running
+   nginx is installed (/usr/sbin/nginx) but not running. Last error: 2026/12/10 21:00:01 [alert] 15#15: worker process 17 exited on signal 9
+
+   Likely root cause
+   nginx failed to start or crashed. The most recent serious log entry is: 2026/12/10 21:00:01 [alert] 15#15: worker process 17 exited on signal 9
+
+   Next steps (suggestions; nothing was run)
+   1) Validate the config: sudo nginx -t
+   2) Check how it is started on this box (init script, supervisor, container entrypoint)
+   3) Fix the cause, then start it
+
+   Evidence
+   [E2] /proc/*/comm
+        no process named nginx is running (binary /usr/sbin/nginx is installed)
+   [E3] /var/log/nginx/error.log
+        2026/12/10 21:00:01 [alert] 15#15: worker process 17 exited on signal 9
+
+Not checked: systemd_failed (systemctl not installed (no systemd))
+Limited visibility (ran as root, uid 0; problems in what onduty could not see are not reported)
+  - kernel log: dmesg is not permitted (needs root or CAP_SYSLOG when kernel.dmesg_restrict=1); OOM kills are seen only through cgroup counters, without process names
+LLM summary disabled (--no-llm).
+
+======================================================================
+== scenario: php-fpm-pool-exhausted
+======================================================================
+
+onduty  82536480fd16
+Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs · 2026-12-10 21:01 UTC
+
+1 problem found: 1 critical, 0 warning, 0 info.
+
+1. CRITICAL PHP-FPM pool out of workers (pm.max_children reached)
+   PHP-FPM pool www reached pm.max_children (3) 1 time(s) in the last 24h; 3 worker(s) running now
+
+   Likely root cause
+   Every worker in pool www is busy, so new PHP requests wait in the listen queue and the web server answers 502/504 (or "Resource temporarily unavailable" on the socket). Either requests got slower (a slow database or external API, a locked session file, a heavy page being hit by bots) and hold workers longer, or traffic outgrew pm.max_children = 3.
+
+   Next steps (suggestions; nothing was run)
+   1) What are the workers doing and for how long: ps -eo pid,etime,pcpu,rss,args | grep 'php-fpm: pool www'. To see the slow scripts, set request_slowlog_timeout = 5s and slowlog in /etc/php/8.2/fpm/pool.d/www.conf
+   2) Check what made requests slow before adding workers: the web server access log for hot URLs/bots, and the database (SHOW FULL PROCESSLIST)
+   3) If it is real load, size pm.max_children to memory: (RAM for PHP) / (average worker RSS), then reload PHP-FPM
+
+   Evidence
+   [E1] /proc/*/cmdline  [like ps -C php-fpm -o pid,args] and /etc/php/8.2/fpm/pool.d/www.conf
+        pool www: 3 worker(s) running; pm = dynamic, pm.max_children = 3 (all in use)
+   [E2] PHP-FPM log
+        /var/log/php8.2-fpm.log: [10-Dec-2026 21:00:15] WARNING: [pool www] server reached pm.max_children setting (3), consider raising it
+
+Not checked: certs (no TLS certificates referenced by nginx/apache/certbot config); systemd_failed (systemd is not running)
+Limited visibility (ran as root, uid 0; problems in what onduty could not see are not reported)
+  - kernel log: dmesg is not permitted (needs root or CAP_SYSLOG when kernel.dmesg_restrict=1); OOM kills are seen only through cgroup counters, without process names
+LLM summary disabled (--no-llm).
+
+======================================================================
+== scenario: fail2ban-banning-admin
+======================================================================
+
+onduty  92d246232a03
+Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs · 2026-12-10 21:01 UTC
+
+1 problem found: 1 critical, 0 warning, 0 info.
+
+1. CRITICAL fail2ban banned an IP that logs in successfully
+   fail2ban jail sshd has banned 198.51.100.23 (since 2026-12-10 20:20:24), an address that logged in successfully as deploy after 3 failed attempt(s)
+
+   Likely root cause
+   198.51.100.23 has a successful SSH login (deploy, publickey) but tripped the sshd jail's maxretry, usually through a few failed attempts from the same address (a wrong key offered first, a typo'd password, a script or IDE retrying, or several people behind one office NAT). It is not in ignoreip, so fail2ban now drops every connection from it: the admin is locked out. If that login was not yours, treat it as a compromised account instead.
+
+   Next steps (suggestions; nothing was run)
+   1) Confirm: sudo fail2ban-client status sshd; grep 198.51.100.23 /var/log/fail2ban.log
+   2) Unban it: sudo fail2ban-client set sshd unbanip 198.51.100.23
+   3) Add trusted admin addresses to ignoreip in /etc/fail2ban/jail.local ([DEFAULT] ignoreip = 127.0.0.1/8 ::1 <your IPs>), then sudo fail2ban-client reload; use keys and a fixed key order (IdentitiesOnly) so a client stops offering wrong keys
+
+   Evidence
+   [E1] /var/log/fail2ban.log
+        2026-12-10 20:20:24,123 fail2ban.actions       [811]: NOTICE  [sshd] Ban 198.51.100.23
+   [E2] /var/log/auth.log
+        Dec  9 21:00:24 web1 sshd[1001]: Accepted publickey for deploy from 198.51.100.23 port 51111 ssh2: ED25519 SHA256:abc
+
+Not checked: certs (no TLS certificates referenced by nginx/apache/certbot config); systemd_failed (systemctl not installed (no systemd))
+Limited visibility (ran as root, uid 0; problems in what onduty could not see are not reported)
+  - kernel log: dmesg is not permitted (needs root or CAP_SYSLOG when kernel.dmesg_restrict=1); OOM kills are seen only through cgroup counters, without process names
+LLM summary disabled (--no-llm).
+
+======================================================================
+== scenario: ssl-expiring
+======================================================================
+
+onduty  8512f5f1013a
+Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs · 2026-12-10 21:01 UTC
+
+1 problem found: 1 critical, 0 warning, 0 info.
+
+1. CRITICAL TLS certificate expiring or expired
+   Certificate for shop.example.test expires in 2 days (2026-12-13): /etc/ssl/shop/fullchain.pem
+
+   Likely root cause
+   The certificate is not being renewed (it is self-signed, so nothing renews it automatically). With certbot this usually means the renewal timer is not running or the ACME challenge fails; otherwise it is renewed by hand and was forgotten. Referenced by /etc/nginx/conf.d/shop.conf: ssl_certificate /etc/ssl/shop/fullchain.pem;.
+
+   Next steps (suggestions; nothing was run)
+   1) If certbot manages it: sudo certbot renew --dry-run, and check the timer: systemctl list-timers | grep -i certbot
+   2) Otherwise renew it with your CA and replace /etc/ssl/shop/fullchain.pem
+   3) Reload the web server afterwards so it serves the new certificate: sudo nginx -t && sudo systemctl reload nginx
+
+   Evidence
+   [E1] /etc/ssl/shop/fullchain.pem
+        subject=CN=shop.example.test
+        issuer=CN=shop.example.test
+        notAfter=Sun, 13 Dec 2026 21:00:32 UTC (3.0 days from now)
+        referenced by /etc/nginx/conf.d/shop.conf: ssl_certificate /etc/ssl/shop/fullchain.pem;
+
+Not checked: systemd_failed (systemctl not installed (no systemd))
+Limited visibility (ran as root, uid 0; problems in what onduty could not see are not reported)
+  - kernel log: dmesg is not permitted (needs root or CAP_SYSLOG when kernel.dmesg_restrict=1); OOM kills are seen only through cgroup counters, without process names
+LLM summary disabled (--no-llm).
