@@ -100,6 +100,10 @@ func collectMailQueue(ctx context.Context, env *Env) *Fact {
 				q, ok := queueCount(res.Stdout)
 				if ok {
 					queued, parts, source = q, []string{lastLines(res.Stdout, 1)[0]}, res.Cmd
+				} else {
+					// No summary line: unknown, not empty.
+					env.vis().limit("mail: " + res.Cmd + " gave no queue summary; the " + m.name + " queue size is unknown")
+					fields["queue_unknown"] = true
 				}
 			} else {
 				env.vis().limit("mail: the " + m.name + " queue could not be read as this user; its size is unknown")

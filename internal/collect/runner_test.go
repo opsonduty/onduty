@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,8 +138,9 @@ func TestRunnerCapsOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Stdout) != 100 {
-		t.Fatalf("captured %d bytes, want 100", len(res.Stdout))
+	// At most the cap, whole lines only (the newest), flagged as truncated.
+	if len(res.Stdout) > 100 || len(res.Stdout) < 90 || !res.Truncated || res.Stdout[0] != '0' || !strings.HasSuffix(res.Stdout, "0123456789\n") {
+		t.Fatalf("captured %d bytes, truncated=%v: %q", len(res.Stdout), res.Truncated, res.Stdout)
 	}
 }
 
@@ -146,5 +148,35 @@ func writeScript(t *testing.T, dir, name, body string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestCapWriterKeepsTail: on overflow the newest output is kept (kernel
+// log, postqueue's final summary), from a line boundary, and flagged.
+func TestCapWriterKeepsTail(t *testing.T) {
+	var w capWriter
+	w.max = 100
+	for i := 0; i < 50; i++ {
+		_, _ = w.Write([]byte(fmt.Sprintf("old line %02d xxxxxxxxxxxx\n", i)))
+	}
+	_, _ = w.Write([]byte("-- 4096 Kbytes in 5012 Requests.\n"))
+	out := w.String()
+	if !w.dropped || !strings.HasSuffix(out, "-- 4096 Kbytes in 5012 Requests.\n") || len(out) > 100 {
+		t.Fatalf("dropped=%v out=%q", w.dropped, out)
+	}
+	if !strings.HasPrefix(out, "old line ") {
+		t.Errorf("does not start at a line boundary: %q", out)
+	}
+	var small capWriter
+	small.max = 100
+	_, _ = small.Write([]byte("a\nb\n"))
+	if small.String() != "a\nb\n" || small.dropped {
+		t.Errorf("small output changed: %q", small.String())
+	}
+	var big capWriter
+	big.max = 10
+	_, _ = big.Write([]byte("0123456789\nabcdefgh\n")) // one write larger than the cap
+	if big.String() != "abcdefgh\n" {
+		t.Errorf("single large write: %q", big.String())
 	}
 }

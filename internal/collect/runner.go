@@ -30,6 +30,9 @@ type Result struct {
 	Stdout   string
 	Stderr   string
 	ExitCode int
+	// Truncated: stdout was over the cap; Stdout holds its last part,
+	// starting at a line boundary.
+	Truncated bool
 }
 
 // Placeholders an allow-list entry may use for variable arguments.
@@ -154,6 +157,7 @@ func (r *Runner) Run(ctx context.Context, name string, args ...string) (Result, 
 
 	err = cmd.Run()
 	res.Stdout, res.Stderr = stdout.String(), stderr.String()
+	res.Truncated = stdout.dropped
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
@@ -168,23 +172,39 @@ func (r *Runner) Run(ctx context.Context, name string, args ...string) (Result, 
 	return res, nil
 }
 
-// capWriter keeps at most max bytes and silently drops the rest. The buffer
-// is a named field, not embedded: embedding would promote bytes.Buffer.ReadFrom
-// and io.Copy would use it, bypassing the cap.
+// capWriter keeps the last max bytes written and drops older ones. Every
+// allow-listed command prints what matters last (the newest kernel log and
+// journal lines, postqueue's "-- N Kbytes in M Requests." summary), so on
+// overflow the tail is kept, cut at a line boundary. The buffer is a named
+// field, not embedded: embedding would promote bytes.Buffer.ReadFrom and
+// io.Copy would use it, bypassing the cap.
 type capWriter struct {
-	buf bytes.Buffer
-	max int
+	buf     []byte
+	max     int
+	dropped bool
 }
 
 func (w *capWriter) Write(p []byte) (int, error) {
-	if room := w.max - w.buf.Len(); room > 0 {
-		if len(p) > room {
-			w.buf.Write(p[:room])
-		} else {
-			w.buf.Write(p)
-		}
+	n := len(p)
+	if len(p) > w.max {
+		p, w.dropped = p[len(p)-w.max:], true
 	}
-	return len(p), nil
+	w.buf = append(w.buf, p...)
+	if len(w.buf) > 2*w.max { // trim rarely: amortised O(1) per byte
+		w.buf, w.dropped = append(w.buf[:0:0], w.buf[len(w.buf)-w.max:]...), true
+	}
+	return n, nil
 }
 
-func (w *capWriter) String() string { return w.buf.String() }
+func (w *capWriter) String() string {
+	b := w.buf
+	if len(b) > w.max {
+		b, w.dropped = b[len(b)-w.max:], true
+	}
+	if w.dropped {
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			b = b[i+1:] // the first line is partial
+		}
+	}
+	return string(b)
+}

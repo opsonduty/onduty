@@ -57,6 +57,7 @@ func kernelLog(ctx context.Context, env *Env) (Result, error) {
 	res, err := env.Runner.Run(ctx, "journalctl", "-k", "-b", "--no-pager", "-o", "short-iso", "-n", "5000")
 	if err == nil && res.ExitCode == 0 && !journalLimited(env, res) &&
 		strings.TrimSpace(res.Stdout) != "" && !strings.Contains(res.Stdout, "No entries") {
+		noteTruncated(env, res)
 		return res, nil
 	}
 	res, err = env.Runner.Run(ctx, "dmesg", "-T")
@@ -69,7 +70,16 @@ func kernelLog(ctx context.Context, env *Env) (Result, error) {
 		}
 		return res, fmt.Errorf("%s: exit %d: %s", res.Cmd, res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
+	noteTruncated(env, res)
 	return res, nil
+}
+
+// noteTruncated says when only the newest part of a kernel log was read:
+// older OOM kills in this boot may be missing from the count.
+func noteTruncated(env *Env, res Result) {
+	if res.Truncated {
+		env.vis().limit("kernel log: " + res.Cmd + " printed more than the output cap; only its newest part was read (older OOM kills may not be counted)")
+	}
 }
 
 func collectOOMKills(ctx context.Context, env *Env) *Fact {

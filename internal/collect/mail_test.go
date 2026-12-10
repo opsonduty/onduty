@@ -2,6 +2,8 @@ package collect
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -45,5 +47,28 @@ func TestMailQueueHealthyAndCount(t *testing.T) {
 		if n, ok := queueCount(in); !ok || n != want {
 			t.Errorf("queueCount(%q) = %d %v", in, n, ok)
 		}
+	}
+}
+
+// TestMailQueueNoSummaryIsUnknown: as non-root the spool is unreadable and
+// postqueue is asked; if its summary line is missing the size is unknown,
+// never 0.
+func TestMailQueueNoSummaryIsUnknown(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads the spool")
+	}
+	env := testEnv(t, map[string]string{"/usr/sbin/postfix": "ELF", "/var/spool/postfix/deferred/A/A1": "x"}, fakeRunner{
+		"postqueue -p": {Stdout: "A1B2C3*    1234 Thu Dec 10 10:00:00  a@example.org\n                                         b@example.org\n"},
+	})
+	env.Vis = NewVisibility()
+	env.Files.Vis = env.Vis
+	d := filepath.Join(env.Files.Root, "var/spool/postfix/deferred")
+	if err := os.Chmod(d, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(d, 0o755) })
+	r := collectMailQueue(context.Background(), env).Records[0].Fields
+	if r["queue_unknown"] != true {
+		t.Errorf("record: %v", r)
 	}
 }
