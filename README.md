@@ -236,9 +236,11 @@ anything; the only file it can create is the report you ask for with `-o`.
   `systemctl list-units --type=service --state=failed ...`,
   `systemctl is-enabled <unit>`, `journalctl -k ...`, `journalctl -u <unit> ...`,
   `dmesg -T`, `postqueue -p`, `exim -bpc`, `chronyc -n tracking`,
-  `timedatectl show`, `fail2ban-client status [<jail>]`
-  (`internal/collect/runner.go`). chronyc and fail2ban-client only talk to
-  their local daemon.
+  `timedatectl show`, `fail2ban-client status [<jail>]`,
+  `docker ps -a --no-trunc --format ...`
+  (`internal/collect/runner.go`). chronyc, fail2ban-client and docker only
+  talk to their local daemon; docker ps runs only to name a container whose
+  processes the OOM killer killed.
 - **Sends packets off the box** in one place: one DNS query (`. NS`, nothing
   about the host) to each nameserver in `/etc/resolv.conf`, to tell a dead
   resolver from a working one. `--offline` skips it; local resolver checks
@@ -252,7 +254,8 @@ anything; the only file it can create is the report you ask for with `-o`.
 ## Playbooks
 
 disk-full · disk-filling (fast growth below the threshold, names the growing
-file and its writer) · oom-kill · runaway-cpu · high-load · service-down
+file and its writer) · oom-kill · oom-kill-container (a kill at a
+container's own memory limit on a Docker host, named by container) · runaway-cpu · high-load · service-down
 (nginx, apache, mysql; names the process holding the port on "Address already
 in use") · ssl-expiring · systemd-failed · mysql-too-many-connections ·
 php-fpm-pool-exhausted (names the slow scripts) · mail-queue-stuck (postfix,

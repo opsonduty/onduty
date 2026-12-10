@@ -70,6 +70,9 @@ var allowList = []struct {
 	// fail2ban's ban lists, from the local server socket.
 	{"fail2ban-client", []string{"status"}},
 	{"fail2ban-client", []string{"status", "{jail}"}},
+	// Container names, to attribute OOM kills in container cgroups. Lists
+	// containers only; needs access to the Docker socket.
+	{"docker", []string{"ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.Names}}"}},
 }
 
 // Check reports whether name+args is on the allow-list.

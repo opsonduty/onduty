@@ -44,31 +44,164 @@ func collectMemory(_ context.Context, env *Env) *Fact {
 //
 // "Killed process" is in both, once per kill; the old "Kill process" header
 // says whether it was a memory cgroup limit.
+//
+// Which cgroup the kill was in comes from the line before it. Linux 4.19+:
+//
+//	oom-kill:constraint=CONSTRAINT_MEMCG,...,oom_memcg=/system.slice/docker-<id>.scope,task_memcg=/system.slice/docker-<id>.scope,task=nginx,pid=869600,uid=0
+//
+// Older kernels:
+//
+//	Task in /docker/<id> killed as a result of limit of /docker/<id>
+//
+// The cgroup that counts is the one whose limit was hit (oom_memcg, "limit
+// of"), not the one the task was in: when the whole machine ran out
+// (global_oom, no oom_memcg) a process in a container is the host's problem.
 var (
 	oomKilledRe = regexp.MustCompile(`Killed process (\d+) \(([^)]+)\)`)
 	oomHeaderRe = regexp.MustCompile(`(?i)(memory cgroup )?out of memory: Kill process (\d+) \(`)
+	oomInfoRe   = regexp.MustCompile(`oom-kill:(\S+)`)
+	oomTaskInRe = regexp.MustCompile(`Task in (\S+) killed as a result of limit of (\S+)`)
+	oomGroupRe  = regexp.MustCompile(`Tasks in (\S+) are going to be killed due to memory\.oom\.group`)
+	// A container's cgroup: docker-<id>.scope (systemd driver), /docker/<id>
+	// (cgroupfs), and the same id under podman (libpod-), containerd and CRI-O.
+	containerCgRe = regexp.MustCompile(`(?:^|/)(docker|libpod|cri-containerd|crio)?-?([0-9a-f]{64})(?:\.scope)?(?:/|$)`)
 )
 
 type oomEvent struct {
 	pid, process, line string
-	memcg              bool // killed for a memory cgroup limit
+	memcg              bool   // killed for a memory cgroup limit
+	cgroup             string // the cgroup whose memory limit was hit; "" for the whole machine
+	// cut: a memory cgroup kill whose oom-kill: line is older than the
+	// part of the kernel log that was read, so its cgroup is unknown.
+	cut bool
 }
 
 func parseOOMLines(log string) []oomEvent {
 	var out []oomEvent
-	memcg := map[string]bool{} // pid -> old-style header said memory cgroup
+	// Kernels that log oom-kill: lines log one per OOM; a memcg kill seen
+	// before any of them lost its line to the start of the read window.
+	hasInfo := oomInfoRe.MatchString(log) || oomTaskInRe.MatchString(log)
+	seen := false
+	memcg := map[string]bool{}  // pid -> old-style header said memory cgroup
+	cgOf := map[string]string{} // pid -> oom_memcg from the oom-kill: line
+	// The cgroup of the last memcg OOM: a second process killed in the same
+	// OOM (an oom.group member, or a kill the kernel logged without its own
+	// oom-kill: line) belongs to it. Old kernels: "Task in ... limit of".
+	lastMemcg := ""
 	for _, l := range strings.Split(log, "\n") {
+		if m := oomInfoRe.FindStringSubmatch(l); m != nil {
+			seen = true
+			kv := map[string]string{}
+			for _, p := range strings.Split(m[1], ",") {
+				if k, v, ok := strings.Cut(p, "="); ok {
+					kv[k] = v
+				}
+			}
+			if kv["pid"] != "" {
+				cgOf[kv["pid"]] = kv["oom_memcg"]
+			}
+			lastMemcg = kv["oom_memcg"]
+			continue
+		}
+		if m := oomTaskInRe.FindStringSubmatch(l); m != nil {
+			seen = true
+			lastMemcg = m[2]
+			continue
+		}
+		if m := oomGroupRe.FindStringSubmatch(l); m != nil {
+			lastMemcg = m[1]
+			continue
+		}
 		if m := oomHeaderRe.FindStringSubmatch(l); m != nil {
 			memcg[m[2]] = m[1] != ""
 			continue
 		}
 		if m := oomKilledRe.FindStringSubmatch(l); m != nil {
 			mc := strings.Contains(strings.ToLower(l), "memory cgroup out of memory") || memcg[m[1]]
+			cg, ok := cgOf[m[1]]
+			if !ok && mc {
+				cg = lastMemcg
+			}
 			delete(memcg, m[1])
-			out = append(out, oomEvent{pid: m[1], process: m[2], line: strings.TrimSpace(l), memcg: mc})
+			delete(cgOf, m[1])
+			out = append(out, oomEvent{pid: m[1], process: m[2], line: strings.TrimSpace(l), memcg: mc, cgroup: cg, cut: mc && !ok && hasInfo && !seen})
 		}
 	}
 	return out
+}
+
+// containers attributes cgroups to containers other than the one onduty
+// runs in: a kill inside a container on this host is that container's
+// problem, not the host's.
+type containers struct {
+	env   *Env
+	self  map[string]bool // ids of the container(s) onduty itself runs in
+	names map[string]string
+	asked bool
+}
+
+func newContainers(env *Env) *containers {
+	c := &containers{env: env, self: map[string]bool{}}
+	for _, p := range []string{"/proc/self/cgroup", "/proc/1/cgroup"} {
+		if b, err := env.Files.ReadFile(p); err == nil {
+			for _, m := range containerCgRe.FindAllStringSubmatch(string(b), -1) {
+				c.self[m[2]] = true
+			}
+		}
+	}
+	if b, err := env.Files.ReadFile("/proc/sys/kernel/hostname"); err == nil {
+		if h := strings.TrimSpace(string(b)); len(h) == 12 && strings.Trim(h, "0123456789abcdef") == "" {
+			c.self[h] = true // Docker names a container's host after its short id
+		}
+	}
+	return c
+}
+
+// of returns the container id for cgroup cg, or "" when cg is the host's
+// own (a systemd service, a user session, or the container onduty is in).
+func (c *containers) of(cg string) (id, engine string) {
+	m := containerCgRe.FindStringSubmatch(cg)
+	if m == nil || c.self[m[2]] || c.self[m[2][:12]] {
+		return "", ""
+	}
+	engine = map[string]string{"": "docker", "docker": "docker", "libpod": "podman", "cri-containerd": "containerd", "crio": "cri-o"}[m[1]]
+	if strings.Contains(cg, "kubepods") {
+		engine = "kubernetes"
+	}
+	return m[2], engine
+}
+
+// name asks Docker for the container's name, once; "" when the socket is
+// not readable as this user or docker is not installed.
+func (c *containers) name(ctx context.Context, id string) string {
+	if !c.asked {
+		c.asked = true
+		c.names = map[string]string{}
+		res, err := c.env.Runner.Run(ctx, "docker", "ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.Names}}")
+		if err == nil && res.ExitCode == 0 {
+			for _, l := range strings.Split(res.Stdout, "\n") {
+				if id, n, ok := strings.Cut(strings.TrimSpace(l), " "); ok {
+					c.names[id] = n
+				}
+			}
+		}
+	}
+	return c.names[id]
+}
+
+// containerFields fills the container attribution of an OOM record.
+func (c *containers) fields(ctx context.Context, cg string, fields map[string]any) {
+	id, engine := c.of(cg)
+	fields["in_container"] = id != ""
+	fields["container"] = ""
+	fields["container_name"] = ""
+	fields["container_engine"] = engine
+	if id != "" {
+		fields["container"] = id[:12]
+		if engine == "docker" {
+			fields["container_name"] = c.name(ctx, id)
+		}
+	}
 }
 
 // kernelLog returns the current boot's kernel log from journald, falling back to dmesg.
@@ -105,35 +238,52 @@ func collectOOMKills(ctx context.Context, env *Env) *Fact {
 	f := newFact("oom_kills")
 	var notes []string
 
+	ctrs := newContainers(env)
+
 	// 1. Kernel log: names the killed process.
 	if res, err := kernelLog(ctx, env); err != nil {
 		notes = append(notes, "kernel log unavailable: "+err.Error())
 	} else {
-		byProc := map[string][]oomEvent{}
-		var order []string
+		// One record per process and container: nginx killed in a container
+		// and nginx killed on the host are different problems.
+		type key struct{ process, container string }
+		byProc := map[key][]oomEvent{}
+		var order []key
+		cut := 0
 		for _, e := range parseOOMLines(res.Stdout) {
-			if _, ok := byProc[e.process]; !ok {
-				order = append(order, e.process)
+			if e.cut {
+				cut++
+				continue
 			}
-			byProc[e.process] = append(byProc[e.process], e)
+			id, _ := ctrs.of(e.cgroup)
+			k := key{e.process, id}
+			if _, ok := byProc[k]; !ok {
+				order = append(order, k)
+			}
+			byProc[k] = append(byProc[k], e)
 		}
-		for _, p := range order {
-			evs := byProc[p]
+		if cut > 0 {
+			env.vis().limit(fmt.Sprintf("kernel log: %d OOM kill(s) at a memory cgroup limit are older than the part of the kernel log read, so whose limit (a container's or the host's) is unknown; not counted", cut))
+		}
+		for _, k := range order {
+			evs := byProc[k]
 			last := evs[len(evs)-1]
 			var lines []string
 			for _, e := range evs[max(0, len(evs)-3):] {
 				lines = append(lines, e.line)
 			}
-			f.add(map[string]any{
-				"source": "kernel", "process": p, "pid": last.pid, "count": len(evs),
-				"cgroup": "", "unit": "", "memory_limit": "", "line": last.line,
+			fields := map[string]any{
+				"source": "kernel", "process": k.process, "pid": last.pid, "count": len(evs),
+				"cgroup": last.cgroup, "unit": "", "memory_limit": "", "line": last.line,
 				"cgroup_limit": last.memcg,
-			}, Evidence{Source: res.Cmd + "  | grep 'Killed process'", Excerpt: strings.Join(lines, "\n")})
+			}
+			ctrs.fields(ctx, last.cgroup, fields)
+			f.add(fields, Evidence{Source: res.Cmd + "  | grep 'Killed process'", Excerpt: strings.Join(lines, "\n")})
 		}
 	}
 
 	// 2. cgroup v2 memory.events: works inside containers and names the service.
-	walked, err := walkCgroupOOM(env, f)
+	walked, err := walkCgroupOOM(ctx, env, ctrs, f)
 	if err != nil {
 		notes = append(notes, "cgroup memory.events unavailable: "+err.Error())
 	} else if walked == 0 {
@@ -148,7 +298,7 @@ func collectOOMKills(ctx context.Context, env *Env) *Fact {
 
 // walkCgroupOOM reads memory.events(.local) for every cgroup up to a fixed
 // depth and records those with oom_kill > 0. Returns how many were read.
-func walkCgroupOOM(env *Env, f *Fact) (int, error) {
+func walkCgroupOOM(ctx context.Context, env *Env, ctrs *containers, f *Fact) (int, error) {
 	const root = "/sys/fs/cgroup"
 	if !env.Files.Exists(root + "/cgroup.controllers") {
 		return 0, errors.New("not cgroup v2")
@@ -208,11 +358,16 @@ func walkCgroupOOM(env *Env, f *Fact) (int, error) {
 		if h.limit != "" {
 			ev.Excerpt += fmt.Sprintf("\n(%s/memory.max = %s)", path.Dir(h.file), h.limit)
 		}
-		f.add(map[string]any{
+		fields := map[string]any{
 			"source": "cgroup", "process": "", "pid": "", "count": h.kills,
 			"cgroup": h.cg, "unit": unit, "memory_limit": limitH, "line": "",
 			"cgroup_limit": limitH != "unlimited",
-		}, ev)
+		}
+		ctrs.fields(ctx, h.cg, fields)
+		if fields["in_container"] == true {
+			fields["unit"] = "" // docker-<id>.scope says nothing the container id does not
+		}
+		f.add(fields, ev)
 	}
 	return read, nil
 }

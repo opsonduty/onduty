@@ -110,11 +110,20 @@ func TestPlaybooks(t *testing.T) {
 		{"disk-full", facts("filesystems", map[string]any{"mount": "/", "use_pct": 12, "inode_pct": 98}), true, Warning, []string{"inodes 98% used"}},
 		{"disk-full", facts("filesystems", map[string]any{"mount": "/", "use_pct": 94, "inode_pct": 3}), false, "", nil},
 
-		{"oom-kill", facts("oom_kills", map[string]any{"source": "kernel", "process": "java", "pid": "4300", "count": 2, "cgroup": "", "unit": "", "memory_limit": "", "cgroup_limit": false}),
+		{"oom-kill", facts("oom_kills", map[string]any{"source": "kernel", "process": "java", "pid": "4300", "count": 2, "cgroup": "", "unit": "", "memory_limit": "", "cgroup_limit": false, "in_container": false}),
 			true, Critical, []string{"killed java (last pid 4300), 2 time(s)", "the machine had available"}},
-		{"oom-kill", facts("oom_kills", map[string]any{"source": "cgroup", "process": "", "count": uint64(1), "cgroup": "/", "unit": "", "memory_limit": "64M", "cgroup_limit": true}),
+		{"oom-kill", facts("oom_kills", map[string]any{"source": "cgroup", "process": "", "count": uint64(1), "cgroup": "/", "unit": "", "memory_limit": "64M", "cgroup_limit": true, "in_container": false}),
 			true, Critical, []string{"in cgroup /, memory limit 64M", "its cgroup memory limit (64M)"}},
 		{"oom-kill", facts("oom_kills"), false, "", nil},
+		// A kill at a container's own memory limit is not the host's problem.
+		{"oom-kill", facts("oom_kills", map[string]any{"source": "kernel", "process": "nginx", "pid": "869600", "count": 3, "cgroup_limit": true, "in_container": true, "container": "67eec02770f7"}), false, "", nil},
+		{"oom-kill-container", facts("oom_kills", map[string]any{"source": "kernel", "process": "nginx", "pid": "869600", "count": 3, "cgroup": "/system.slice/docker-67ee.scope",
+			"memory_limit": "", "cgroup_limit": true, "in_container": true, "container": "67eec02770f7", "container_name": "shop-web", "container_engine": "docker"}),
+			true, Warning, []string{"killed nginx (last pid 869600) 3 time(s) this boot inside docker container shop-web (67eec02770f7)", "the host itself did not run out of memory", "docker stats --no-stream shop-web"}},
+		{"oom-kill-container", facts("oom_kills", map[string]any{"source": "cgroup", "process": "", "count": uint64(4), "cgroup": "/system.slice/docker-67ee.scope",
+			"memory_limit": "64M", "cgroup_limit": true, "in_container": true, "container": "67eec02770f7", "container_name": "", "container_engine": "docker"}),
+			true, Warning, []string{"fired 4 time(s) inside docker container 67eec02770f7, at the container's own memory limit (64M)"}},
+		{"oom-kill-container", facts("oom_kills", map[string]any{"process": "java", "count": 1, "in_container": false}), false, "", nil},
 
 		{"runaway-cpu", facts("processes", map[string]any{"pid": 77, "comm": "report-worker", "user": "root", "cpu_pct": 99.6, "age_h": "5m", "cmdline": "/bin/sh /usr/local/bin/report-worker"}),
 			true, Warning, []string{"report-worker (pid 77, user root) is using 99.6% CPU", "top -p 77"}},
@@ -202,7 +211,7 @@ func TestEvaluateAllOrdersBySeverity(t *testing.T) {
 	for k, v := range facts("systemd_failed", map[string]any{"unit": "x.service", "active": "failed"}) {
 		all[k] = v
 	}
-	for k, v := range facts("oom_kills", map[string]any{"process": "java", "count": 1}) {
+	for k, v := range facts("oom_kills", map[string]any{"process": "java", "count": 1, "in_container": false}) {
 		all[k] = v
 	}
 	got := EvaluateAll(pbs, all)

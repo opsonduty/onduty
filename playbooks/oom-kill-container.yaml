@@ -1,0 +1,23 @@
+id: oom-kill-container
+title: Process in a container killed by the OOM killer
+severity: warning
+fact: oom_kills
+when:
+  - count > 0
+  - in_container == true
+order_by: -count
+finding: >-
+  {{if .process}}The OOM killer killed {{.process}} (last pid {{.pid}}) {{.count}} time(s) this boot
+  {{- else}}The OOM killer fired {{.count}} time(s){{end}} inside {{.container_engine}} container
+  {{if .container_name}}{{.container_name}} ({{.container}}){{else}}{{.container}}{{end}}, at the container's own memory limit
+  {{- if .memory_limit}} ({{.memory_limit}}){{end}}; the host itself did not run out of memory
+root_cause: >-
+  {{if .process}}{{.process}}{{else}}A process{{end}} in container
+  {{if .container_name}}{{.container_name}}{{else}}{{.container}}{{end}} needed more memory than the
+  container's memory limit allows, so the kernel killed it inside that container (cgroup {{.cgroup}}).
+  The rest of the host was not affected. Either the containerised workload grew (memory leak, traffic
+  spike, oversized cache/heap/worker count) or the container's limit is too small for it.
+next_steps:
+  - "Check the container's memory use and limit: docker stats --no-stream {{if .container_name}}{{.container_name}}{{else}}{{.container}}{{end}}"
+  - "Did it restart, and what did it log: docker inspect {{if .container_name}}{{.container_name}}{{else}}{{.container}}{{end}} | grep -E 'OOMKilled|RestartCount'; docker logs --tail 50 {{if .container_name}}{{.container_name}}{{else}}{{.container}}{{end}}"
+  - "Raise the limit (--memory, deploy.resources.limits.memory in compose) only after checking why it grew"

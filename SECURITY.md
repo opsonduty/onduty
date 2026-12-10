@@ -25,7 +25,7 @@ diagnoses. Concretely:
   environment. Extra, missing or reordered arguments are rejected. Every
   allowed command is read-only (`systemctl list-units`/`is-enabled`,
   `journalctl`, `dmesg -T`, `postqueue -p`, `exim -bpc`, `chronyc -n
-  tracking`, `timedatectl show`, `fail2ban-client status`).
+  tracking`, `timedatectl show`, `fail2ban-client status`, `docker ps`).
 - **No other process execution.** A test fails the build if any package
   other than the runner imports `os/exec`.
 - **File reads** are allow-listed by path and checked again after symlinks
