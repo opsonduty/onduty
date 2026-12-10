@@ -1,0 +1,134 @@
+# Contributing
+
+Thanks for helping. The most useful contribution is a new failure class:
+a **playbook** that detects it plus a **bench scenario** that reproduces it.
+The benchmark drives development, so a playbook without a scenario will not
+be merged.
+
+Before you start, read the principles in the [README](README.md#trust-model)
+and [SECURITY.md](SECURITY.md). In short: collectors are read-only, every
+claim cites evidence, and `--no-llm` must still give a useful report.
+
+## Setup
+
+Go (latest stable) and Docker.
+
+```sh
+make build   # bin/onduty
+make test    # gofmt check, go vet, go test ./...
+make bench   # all scenarios on debian:12
+```
+
+## Adding a playbook
+
+A playbook turns one **fact** (a list of records gathered by a collector)
+into a finding. It is plain YAML in `playbooks/`, embedded in the binary.
+
+### 1. Make sure the facts exist
+
+Run `bin/onduty facts` to see what is collected. If the field you need is
+missing, add it to a collector in `internal/collect/` (or add a collector
+and register it in `Default()` in `types.go`). Rules for collectors:
+
+- Read files only through `env.Files` and run commands only through
+  `env.Runner`. A command needs an exact-argv entry in the allow-list in
+  `runner.go`, and it must be read-only. `TestReadOnlyGuard` fails the build
+  on `os/exec`, file writes or signals anywhere else.
+- A new path outside the existing read allow-list (`files.go`) needs a
+  reason in the PR. Never read secrets (shadow, sudoers, private keys,
+  `/proc/*/environ`).
+- When something cannot be read (not root, missing tool), record it with
+  `env.vis()` so the report lists it under "Limited visibility" instead of
+  silently saying nothing.
+- Attach evidence: the command or file and the lines that matter.
+- Write a unit test against fake files and a fake runner (see
+  `mysql_test.go` or `TestZombies` in `wave2_test.go`).
+
+### 2. Write the YAML
+
+```yaml
+id: zombie-processes          # also the file name: playbooks/<id>.yaml
+title: Zombie processes piling up (parent not reaping)
+severity: warning             # critical | warning | info
+fact: zombies                 # collector name
+when:                         # all must hold for a record to match
+  - zombies >= 5
+any: []                       # optional: at least one must hold
+critical_if:                  # optional: escalate to critical
+  - pid_pct >= 25
+order_by: -zombies            # worst record first ("-" = descending)
+finding: >-                   # Go text/template over the record's fields
+  {{.zombies}} zombie processes wait for their parent {{.parent}}
+root_cause: >-
+  The parent {{.parent}} never calls wait() on its children.
+next_steps:
+  - "ps -eo pid,ppid,stat,etime,cmd | awk '$3 ~ /Z/'"
+```
+
+Conditions are `field op value`, with `op` one of
+`== != > >= < <= contains`. Values are numbers, `true`/`false` or quoted
+strings.
+
+Good playbooks:
+
+- Name the root cause, not just the symptom: which process, file, job, IP.
+- Give next steps a sysadmin can paste. Anything that changes the system is
+  a suggestion for the human to run, never something onduty runs.
+- Do not fire on a healthy box. The `healthy` scenario is exact: an extra
+  finding fails it.
+
+### 3. Unit test it
+
+Add firing and non-firing cases to `TestPlaybooks` in
+`internal/playbook/playbook_test.go`.
+
+## Adding a bench scenario
+
+A scenario is a container that breaks itself, in
+`bench/scenarios/<name>/`:
+
+```
+Dockerfile      ARG BASE=debian:12 / FROM ${BASE}; install what you need
+setup.sh        break things, then: touch /tmp/onduty-ready; exec sleep infinity
+expected.yaml   what onduty must report
+docker.flags    optional extra `docker run` flags
+```
+
+`expected.yaml`:
+
+```yaml
+# 12 zombies whose parent (queue-worker) never reaps them.
+finding: zombie-processes
+keywords: ["queue-worker"]   # case-insensitive; one must appear in the finding
+exact: true                  # any other finding fails the scenario
+```
+
+For several findings, use `expect:` with a list of `finding` + `keywords`
+entries (see `bench/score/main.go`).
+
+Make it realistic: real log lines, noise that should not trigger anything,
+and the root cause one step removed from the symptom. Break things only
+inside the container.
+
+Then run it on all four distros, as root and as a non-root user:
+
+```sh
+bench/run.sh <name>
+bench/matrix.sh
+AS_USER=nobody bench/matrix.sh
+```
+
+A scenario must pass on ubuntu:24.04, debian:12, almalinux:9 and
+rockylinux:9 as root. As non-root it may miss things root alone can see,
+but the report must say what it could not see.
+
+Do not read or tune against `bench/blind/`: those are holdout scenarios.
+
+## Pull requests
+
+- Small commits with conventional messages: `feat:`, `fix:`, `test:`,
+  `docs:`.
+- `make test` and the benchmark pass. Put the matrix table in the PR
+  description.
+- Licensed under Apache-2.0 (see [LICENSE](LICENSE)); by contributing you
+  agree your contribution is too.

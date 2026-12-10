@@ -219,3 +219,10 @@ make test    # gofmt check, go vet, go test ./...
 make bench   # benchmark scenarios
 bin/onduty facts   # hidden: dump raw collected facts as JSON
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to add a playbook and scenario, and
+[SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
