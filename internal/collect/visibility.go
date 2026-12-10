@@ -2,7 +2,9 @@ package collect
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -15,11 +17,17 @@ type Visibility struct {
 	mu     sync.Mutex
 	paths  map[string]bool
 	limits map[string]bool
+	procs  map[string]bool // pids whose /proc/<pid> files were denied
 }
+
+// procPathRe matches per-process paths (/proc/1234/fd, /proc/1234/cmdline).
+// As non-root every other user's process denies these: one entry per pid
+// would bury the paths that matter, so they are counted as one line.
+var procPathRe = regexp.MustCompile(`^/proc/(\d+)/`)
 
 // NewVisibility returns an empty recorder.
 func NewVisibility() *Visibility {
-	return &Visibility{paths: map[string]bool{}, limits: map[string]bool{}}
+	return &Visibility{paths: map[string]bool{}, limits: map[string]bool{}, procs: map[string]bool{}}
 }
 
 // deniedIfPermission records p when err is a permission error.
@@ -28,7 +36,11 @@ func (v *Visibility) deniedIfPermission(p string, err error) {
 		return
 	}
 	v.mu.Lock()
-	v.paths[p] = true
+	if m := procPathRe.FindStringSubmatch(p); m != nil {
+		v.procs[m[1]] = true
+	} else {
+		v.paths[p] = true
+	}
 	v.mu.Unlock()
 }
 
@@ -54,6 +66,9 @@ func (v *Visibility) Snapshot() (paths, limits []string) {
 	}
 	for l := range v.limits {
 		limits = append(limits, l)
+	}
+	if n := len(v.procs); n > 0 {
+		limits = append(limits, fmt.Sprintf("processes: the open files of %d process(es) of other users could not be read (/proc/<pid>/fd), so files and ports they hold cannot be named", n))
 	}
 	sort.Strings(paths)
 	sort.Strings(limits)

@@ -95,6 +95,9 @@ type Prompt struct {
 
 // BuildPrompt renders the report as plain text and masks it. The hostname is
 // replaced outright; secrets are always masked; IPs/emails per cfg.
+// maxPromptPaths bounds the unreadable paths listed in the prompt.
+const maxPromptPaths = 30
+
 func BuildPrompt(r *report.Report, opts config.Mask) Prompt {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Host: <HOST> · %s · kernel %s · up %s · %d CPUs\n", r.Host.OS, r.Host.Kernel, r.Host.Uptime, r.Host.CPUs)
@@ -127,8 +130,12 @@ func BuildPrompt(r *report.Report, opts config.Mask) Prompt {
 		for _, l := range v.Limits {
 			fmt.Fprintf(&b, "  - %s\n", l)
 		}
-		if len(v.Unreadable) > 0 {
-			fmt.Fprintf(&b, "  - permission denied: %s\n", strings.Join(v.Unreadable, ", "))
+		if n := len(v.Unreadable); n > 0 {
+			ps := v.Unreadable
+			if n > maxPromptPaths {
+				ps = append(append([]string{}, ps[:maxPromptPaths]...), fmt.Sprintf("and %d more", n-maxPromptPaths))
+			}
+			fmt.Fprintf(&b, "  - permission denied: %s\n", strings.Join(ps, ", "))
 		}
 	}
 

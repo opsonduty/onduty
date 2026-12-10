@@ -2,6 +2,8 @@ package collect
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,5 +66,24 @@ func TestNilVisibilityIsSafe(t *testing.T) {
 	v.deniedIfPermission("/x", os.ErrPermission)
 	if p, l := v.Snapshot(); p != nil || l != nil {
 		t.Fatal("nil recorder should record nothing")
+	}
+}
+
+// TestProcDenialsAreOneLine: as non-root, reading every process's
+// /proc/<pid>/fd fails for other users' processes. Hundreds of entries
+// would bury the paths that matter; they become one counted line.
+func TestProcDenialsAreOneLine(t *testing.T) {
+	v := NewVisibility()
+	for i := 1; i <= 500; i++ {
+		v.deniedIfPermission(fmt.Sprintf("/proc/%d/fd", i), fs.ErrPermission)
+	}
+	v.deniedIfPermission("/proc/7/fdinfo", fs.ErrPermission)
+	v.deniedIfPermission("/var/log/nginx/error.log", fs.ErrPermission)
+	paths, limits := v.Snapshot()
+	if len(paths) != 1 || paths[0] != "/var/log/nginx/error.log" {
+		t.Errorf("paths: %v", paths)
+	}
+	if len(limits) != 1 || !strings.Contains(limits[0], "500 process(es)") {
+		t.Errorf("limits: %v", limits)
 	}
 }

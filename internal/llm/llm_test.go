@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -251,5 +252,20 @@ func TestNewWithoutKey(t *testing.T) {
 	}
 	if _, err := New(config.LLM{Provider: "ollama", APIKey: "x"}); err == nil {
 		t.Fatal("ollama is not implemented yet and should say so")
+	}
+}
+
+// TestPromptCapsUnreadablePaths: a long permission-denied list is capped,
+// not sent whole (it would cost tokens and bury the findings).
+func TestPromptCapsUnreadablePaths(t *testing.T) {
+	r := sampleReport()
+	var ps []string
+	for i := 0; i < 400; i++ {
+		ps = append(ps, fmt.Sprintf("/var/log/app%03d.log", i))
+	}
+	r.Visibility = &report.Visibility{User: "nobody", UID: 65534, Unreadable: ps}
+	pr := BuildPrompt(r, config.Mask{})
+	if strings.Count(pr.User, "/var/log/app") != maxPromptPaths || !strings.Contains(pr.User, "and 370 more") {
+		t.Fatalf("paths in prompt: %d", strings.Count(pr.User, "/var/log/app"))
 	}
 }
