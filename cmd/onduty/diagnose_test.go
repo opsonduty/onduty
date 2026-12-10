@@ -47,3 +47,35 @@ func TestModelFlag(t *testing.T) {
 		t.Fatalf("models requested: %v", models)
 	}
 }
+
+// TestOfflineImpliesNoLLM checks that --offline never calls the LLM, even
+// with an API key set, and says so on stderr.
+func TestOfflineImpliesNoLLM(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	t.Setenv("ANTHROPIC_API_KEY", "k")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("ANTHROPIC_BASE_URL", srv.URL)
+
+	root := newRootCmd()
+	var out, errOut bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs([]string{"diagnose", "-f", "json", "--offline"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("--offline called the LLM")
+	}
+	if !strings.Contains(errOut.String(), "--offline implies --no-llm") {
+		t.Fatalf("no note on stderr: %q", errOut.String())
+	}
+	if !strings.Contains(out.String(), "--offline implies --no-llm") {
+		t.Fatal("summary_note does not explain why there is no summary")
+	}
+}

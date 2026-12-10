@@ -46,7 +46,7 @@ func newDiagnoseCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.noLLM, "no-llm", false, "do not call an LLM; report from playbooks only")
-	cmd.Flags().BoolVar(&o.offline, "offline", false, "skip checks that send packets off the box (DNS queries to the nameservers)")
+	cmd.Flags().BoolVar(&o.offline, "offline", false, "send nothing off the box: skip DNS queries to the nameservers; implies --no-llm")
 	cmd.Flags().StringVar(&o.model, "model", "", "LLM model to use (default from config, else claude-sonnet-5-5)")
 	cmd.Flags().StringVarP(&o.format, "format", "f", "terminal", "output format: terminal, markdown, json")
 	cmd.Flags().StringVarP(&o.output, "output", "o", "", "write the report to this file instead of stdout")
@@ -73,9 +73,16 @@ func runDiagnose(cmd *cobra.Command, cfg config.Config, o diagnoseOpts) error {
 	rep := report.Build(version, time.Now(), facts, len(pbs), findings)
 	rep.Visibility = visibility(env.Vis)
 
-	if o.noLLM {
+	switch {
+	case o.offline:
+		// The LLM call is the other thing that leaves the box.
+		if !o.noLLM {
+			fmt.Fprintln(cmd.ErrOrStderr(), "onduty: note: --offline implies --no-llm; no LLM is called")
+		}
+		rep.SummaryNote = "LLM summary disabled (--offline implies --no-llm)."
+	case o.noLLM:
 		rep.SummaryNote = "LLM summary disabled (--no-llm)."
-	} else {
+	default:
 		summarize(ctx, cfg, rep)
 	}
 

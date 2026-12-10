@@ -94,7 +94,7 @@ and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
 ```sh
 make build                                 # bin/onduty, static, CGO_ENABLED=0
 bin/onduty diagnose --no-llm               # playbooks only, no LLM call
-bin/onduty diagnose --no-llm --offline     # also no DNS queries: nothing leaves the box
+bin/onduty diagnose --offline              # nothing leaves the box: no DNS queries, no LLM
 bin/onduty diagnose -f markdown -o report.md
 ANTHROPIC_API_KEY=... bin/onduty diagnose  # adds an evidence-cited summary
 ```
@@ -129,13 +129,14 @@ Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
   content: a bounded, single-filesystem metadata walk (names, sizes, times) to
   name the file filling a disk and to count mail queue files, and one DNS
   query (`. NS`, nothing about the host) to each configured nameserver
-  (skipped with `--offline`). See [What onduty touches](#what-onduty-touches).
+  (skipped with `--offline`, which also turns off the LLM call). See [What onduty touches](#what-onduty-touches).
 - **Facts first.** Playbooks (`playbooks/*.yaml`) find the problems. Every
   finding carries numbered evidence (command or file plus an excerpt).
 - **Masked.** Before anything goes to an LLM: tokens, keys, passwords, URL
   credentials, the hostname and (optionally) IPs and emails are replaced with
   stable placeholders.
-- **Optional LLM.** Without a key, or with `--no-llm`, the report is complete.
+- **Optional LLM.** Without a key, or with `--no-llm` or `--offline`, the
+  report is complete.
 - **Works on minimal boxes.** If the system has no CA certificates, onduty
   falls back to a bundled copy of Mozilla's root CAs for the LLM call; a
   system CA store always takes precedence.
@@ -169,9 +170,10 @@ anything; the only file it can create is the report you ask for with `-o`.
   resolver from a working one. `--offline` skips it; local resolver checks
   (missing `resolv.conf`, local resolver not running) still run, and the
   report lists what was not checked under "Limited visibility".
-- **The LLM call** (only without `--no-llm` and with an API key) sends the
-  masked report to the configured provider. For nothing at all to leave the
-  box, use `--offline --no-llm`.
+- **The LLM call** (only with an API key, and without `--no-llm` or
+  `--offline`) sends the masked report to the configured provider. For
+  nothing at all to leave the box, use `--offline`: it implies `--no-llm`
+  and prints a note saying so.
 
 ## Playbooks
 
