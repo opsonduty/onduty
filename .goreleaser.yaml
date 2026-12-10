@@ -1,0 +1,30 @@
+version: 2
+
+project_name: onduty
+
+builds:
+  - id: onduty
+    main: ./cmd/onduty
+    binary: onduty
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+# Plain binaries, named onduty_linux_<arch>, so install.sh can fetch one
+# file and check it against checksums.txt.
+archives:
+  - formats: [binary]
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  use: github
+  filters:
+    exclude: ["^docs:", "^test:", "^style:"]
