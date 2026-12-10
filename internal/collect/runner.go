@@ -38,7 +38,10 @@ type Result struct {
 // Placeholders an allow-list entry may use for variable arguments.
 var placeholders = map[string]*regexp.Regexp{
 	// systemd unit names: no leading '-', no shell or path metacharacters.
-	"{unit}": regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@._:-]{0,127}$`),
+	// systemd escapes other bytes as \xNN ("systemd-fsck@dev-disk-by\x2duuid-
+	// ....service"); only that exact form is allowed. Arguments never pass
+	// through a shell, so the backslash is literal.
+	"{unit}": regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9@._:-]|\\x[0-9a-f]{2}){0,127}$`),
 	// line counts for journalctl -n.
 	"{n}": regexp.MustCompile(`^[1-9][0-9]{0,3}$`),
 	// fail2ban jail names.

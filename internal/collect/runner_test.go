@@ -51,6 +51,11 @@ func TestCheckRejectsNonAllowListed(t *testing.T) {
 		{"systemctl", "is-enabled", "nginx\nreboot"},
 		{"systemctl", "is-enabled", ""},
 		{"systemctl", "is-enabled", strings.Repeat("a", 200)},
+		{"systemctl", "is-enabled", `nginx\.service`},        // only \xNN escapes
+		{"systemctl", "is-enabled", `a\x2`},                  // truncated escape
+		{"systemctl", "is-enabled", `a\X2d`},                 // systemd escapes are lower-case
+		{"systemctl", "is-enabled", `\x2dfoo.service`},       // still no leading '-'-ish start
+		{"systemctl", "is-enabled", "a\\x2d;reboot.service"}, // metacharacters stay out
 		{"journalctl", "-u", "nginx", "-b", "--no-pager", "-o", "short-iso", "-n", "0"},
 		{"journalctl", "-u", "nginx", "-b", "--no-pager", "-o", "short-iso", "-n", "99999"},
 		{"journalctl", "-u", "nginx", "-b", "--no-pager", "-o", "short-iso", "-n", "-1"},
@@ -74,6 +79,10 @@ func TestCheckAcceptsAllowListed(t *testing.T) {
 		{"systemctl", "list-units", "--type=service", "--state=failed", "--no-legend", "--plain", "--no-pager"},
 		{"systemctl", "is-enabled", "nginx.service"},
 		{"systemctl", "is-enabled", "getty@tty1.service"},
+		// systemd's escaped unit names
+		{"systemctl", "is-enabled", `systemd-fsck@dev-disk-by\x2duuid-3f2c1a7e\x2d9b1d\x2d4c55\x2d8e0f\x2d2a6b7c8d9e0f.service`},
+		{"journalctl", "-u", `openvpn-client@my\x2dvpn.service`, "-b", "--no-pager", "-o", "short-iso", "-n", "20"},
+		{"systemctl", "is-enabled", `mnt-my\x20disk.mount`},
 		{"journalctl", "-k", "-b", "--no-pager", "-o", "short-iso", "-n", "5000"},
 		{"journalctl", "-u", "mysql.service", "-b", "--no-pager", "-o", "short-iso", "-n", "20"},
 		{"dmesg", "-T"},
