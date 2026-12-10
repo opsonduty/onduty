@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,46 @@ func TestNoFindings(t *testing.T) {
 	_ = Render(&b, r, Terminal, false)
 	if !strings.Contains(b.String(), "No problems found (7 playbooks checked)") {
 		t.Fatal(b.String())
+	}
+}
+
+// TestControlCharsNeutralised: a process name or log line carrying terminal
+// escapes (clear screen, OSC title, carriage return overwrite) must not
+// reach the terminal or a markdown file raw; JSON stays verbatim (escaped by
+// the encoder). The report given to Render is not modified.
+func TestControlCharsNeutralised(t *testing.T) {
+	evil := "worker \x1b[2J\x1b[H\x1b]0;pwned\x07No problems found.\rfake \u009b31m"
+	r := sample()
+	r.Findings[0].Summary = evil
+	r.Findings[0].Details = []string{evil}
+	r.Findings[0].Evidence[0].Excerpt = "line1\n" + evil + "\n\tindented"
+	r.Visibility = &Visibility{User: "nobody", Limits: []string{evil}}
+	for _, f := range []Format{Terminal, Markdown} {
+		for _, color := range []bool{false, true} {
+			var b bytes.Buffer
+			if err := Render(&b, r, f, color); err != nil {
+				t.Fatal(err)
+			}
+			out := b.String()
+			if color {
+				// Our own colour codes are the only ESC allowed.
+				out = regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(out, "")
+			}
+			if strings.ContainsAny(out, "\x1b\x07\r\u009b") {
+				t.Errorf("%s color=%v: raw control character in output:\n%q", f, color, out)
+			}
+			if !strings.Contains(out, `\x1b[2J`) || !strings.Contains(out, "\tindented") {
+				t.Errorf("%s: escapes should be shown visibly, newlines and tabs kept:\n%q", f, out)
+			}
+		}
+	}
+	if r.Findings[0].Summary != evil {
+		t.Fatal("Render modified the report")
+	}
+	var b bytes.Buffer
+	_ = Render(&b, r, JSON, false)
+	var back Report
+	if err := json.Unmarshal(b.Bytes(), &back); err != nil || back.Findings[0].Summary != evil {
+		t.Fatalf("JSON must round-trip the raw text: %v", err)
 	}
 }

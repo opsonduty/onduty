@@ -27,10 +27,10 @@ func Render(w io.Writer, r *Report, f Format, color bool) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(r)
 	case Markdown:
-		_, err := io.WriteString(w, markdown(r))
+		_, err := io.WriteString(w, markdown(sanitized(r)))
 		return err
 	case Terminal:
-		_, err := io.WriteString(w, terminal(r, color))
+		_, err := io.WriteString(w, terminal(sanitized(r), color))
 		return err
 	}
 	return fmt.Errorf("unknown format %q", f)
