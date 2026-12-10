@@ -31,34 +31,49 @@ root cause and nothing else (`exact: true`: an extra finding is a failure).
 
 | scenario | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
 |---|---|---|---|---|
+| disk-filling | ✅ | ✅ | ✅ | ✅ |
 | disk-full-cert-expiring | ✅ | ✅ | ✅ | ✅ |
 | disk-full | ✅ | ✅ | ✅ | ✅ |
+| dns-resolver-broken | ✅ | ✅ | ✅ | ✅ |
 | healthy | ✅ | ✅ | ✅ | ✅ |
+| mail-queue-stuck | ✅ | ✅ | ✅ | ✅ |
+| mysql-too-many-connections | ✅ | ✅ | ✅ | ✅ |
 | nginx-crashed | ✅ | ✅ | ✅ | ✅ |
 | oom-kill | ✅ | ✅ | ✅ | ✅ |
 | oom-took-nginx | ✅ | ✅ | ✅ | ✅ |
+| php-fpm-pool-exhausted | ✅ | ✅ | ✅ | ✅ |
+| port-conflict | ✅ | ✅ | ✅ | ✅ |
 | runaway-cpu | ✅ | ✅ | ✅ | ✅ |
 | ssl-expiring | ✅ | ✅ | ✅ | ✅ |
-| **score** | **8/8** | **8/8** | **8/8** | **8/8** |
+| **score** | **14/14** | **14/14** | **14/14** | **14/14** |
 
 **As `nobody`** (`AS_USER=nobody bench/matrix.sh`):
 
 | scenario | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
 |---|---|---|---|---|
+| disk-filling | ✅ | ✅ | ✅ | ✅ |
 | disk-full-cert-expiring | ✅ | ✅ | ✅ | ✅ |
 | disk-full | ✅ | ✅ | ✅ | ✅ |
+| dns-resolver-broken | ✅ | ✅ | ✅ | ✅ |
 | healthy | ✅ | ✅ | ✅ | ✅ |
+| mail-queue-stuck | ✅ | ✅ | ✅ | ✅ |
+| mysql-too-many-connections | ✅ | ✅ | ✅ | ✅ |
 | nginx-crashed | ❌ | ❌ | ✅ | ✅ |
 | oom-kill | ✅ | ✅ | ✅ | ✅ |
 | oom-took-nginx | ✅ | ✅ | ✅ | ✅ |
+| php-fpm-pool-exhausted | ✅ | ✅ | ✅ | ✅ |
+| port-conflict | ❌ | ❌ | ❌ | ❌ |
 | runaway-cpu | ✅ | ✅ | ✅ | ✅ |
 | ssl-expiring | ✅ | ✅ | ✅ | ✅ |
-| **score** | **7/8** | **7/8** | **8/8** | **8/8** |
+| **score** | **12/14** | **12/14** | **13/14** | **13/14** |
 
 The non-root misses are expected: on Debian/Ubuntu the nginx error log is
 readable only by root and `adm`, so onduty still reports nginx down but says it
-cannot see why. Every report lists what it could not see under "Limited
-visibility". As non-root, the kernel log is also unavailable (`dmesg` is
+cannot see why (this also hides the "Address already in use" in port-conflict).
+On AlmaLinux/Rocky, port-conflict finds the conflict, but the port is held by
+a root process whose open files a non-root user cannot read (`ss -ltnp` has the
+same limit), so onduty says it cannot name the holder without root. Every
+report lists what it could not see under "Limited visibility". As non-root, the kernel log is also unavailable (`dmesg` is
 restricted), so OOM kills are found through cgroup counters, without process names.
 
 `bench/run.sh` runs one distro (`DISTRO=almalinux:9`), `bench/matrix.sh` all of
@@ -100,7 +115,10 @@ Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
   paths, with a clean environment. File reads are allow-listed by path, checked
   again after symlinks are resolved, and secrets such as `/etc/shadow`,
   `/proc/*/environ` and private keys are deny-listed. A test fails the build if
-  any other package imports `os/exec`.
+  any other package imports `os/exec`. Two checks look wider, without reading
+  content: a bounded, single-filesystem metadata walk (names, sizes, times) to
+  name the file filling a disk and to count mail queue files, and one DNS
+  query (`. NS`, nothing about the host) to each configured nameserver.
 - **Facts first.** Playbooks (`playbooks/*.yaml`) find the problems. Every
   finding carries numbered evidence (command or file plus an excerpt).
 - **Masked.** Before anything goes to an LLM: tokens, keys, passwords, URL
@@ -113,8 +131,11 @@ Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
 
 ## Playbooks
 
-disk-full · oom-kill · runaway-cpu · high-load · service-down (nginx, apache,
-mysql) · ssl-expiring · systemd-failed
+disk-full · disk-filling (fast growth below the threshold, names the growing
+file and its writer) · oom-kill · runaway-cpu · high-load · service-down
+(nginx, apache, mysql; names the process holding the port on "Address already
+in use") · ssl-expiring · systemd-failed · mysql-too-many-connections ·
+php-fpm-pool-exhausted · mail-queue-stuck (postfix, exim) · dns-resolver-broken
 
 ## Development
 
