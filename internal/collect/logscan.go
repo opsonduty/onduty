@@ -40,7 +40,13 @@ func appLogs(env *Env) []string {
 		}
 		paths = append(paths, logsIn(env, "/var/log/"+e.Name(), subRe)...)
 	}
-	paths = dedupe(paths)
+	kept := paths[:0]
+	for _, p := range paths {
+		if !accessLogRe.MatchString(p[strings.LastIndexByte(p, '/')+1:]) {
+			kept = append(kept, p)
+		}
+	}
+	paths = dedupe(kept)
 	if len(paths) > maxAppLogs {
 		paths = paths[:maxAppLogs]
 	}
@@ -48,6 +54,21 @@ func appLogs(env *Env) []string {
 }
 
 const maxAppLogs = 200
+
+// accessLogRe names request logs (access.log, access_log, ssl_access.log,
+// other_vhosts_access.log, shop-access.log). Every line there holds text a
+// remote client chose (URL, User-Agent, Referer), so they are never scanned
+// for error signatures: a request with "User-Agent: Too many connections"
+// must not raise a MySQL finding.
+var accessLogRe = regexp.MustCompile(`(?i)access`)
+
+// requestLineRe marks web server error-log lines about one request: nginx
+// "..., client: 1.2.3.4, server: ..., request: ..." and apache
+// "[client 1.2.3.4:5678]". They quote the decoded URL path, which a remote
+// client controls ("open() \"/var/www/Too many connections\" failed"), so
+// error signatures are not matched in them unless a caller asks (webroot,
+// whose evidence is exactly these lines).
+var requestLineRe = regexp.MustCompile(`, client: \S|\[client [^\]]+\]`)
 
 // skipLogDirs hold binary or bookkeeping logs, never application errors.
 var skipLogDirs = map[string]bool{"journal": true, "installer": true, "private": true}
@@ -73,8 +94,18 @@ type logScan struct {
 }
 
 // scanLogs tails each file (up to maxBytes) and collects lines matching re,
-// keeping up to 5 lines per file as evidence.
+// keeping up to 5 lines per file as evidence. Lines about one client request
+// are skipped: see requestLineRe.
 func scanLogs(env *Env, paths []string, re *regexp.Regexp, maxBytes int64) logScan {
+	return scanLogsWith(env, paths, re, maxBytes, false)
+}
+
+// scanRequestLogs is scanLogs including request-scoped lines.
+func scanRequestLogs(env *Env, paths []string, re *regexp.Regexp, maxBytes int64) logScan {
+	return scanLogsWith(env, paths, re, maxBytes, true)
+}
+
+func scanLogsWith(env *Env, paths []string, re *regexp.Regexp, maxBytes int64, requests bool) logScan {
 	var s logScan
 	for _, p := range paths {
 		b, err := env.Files.Tail(p, maxBytes)
@@ -87,7 +118,7 @@ func scanLogs(env *Env, paths []string, re *regexp.Regexp, maxBytes int64) logSc
 		}
 		var hits []string
 		for _, l := range strings.Split(string(b), "\n") {
-			if re.MatchString(l) {
+			if re.MatchString(l) && (requests || !requestLineRe.MatchString(l)) {
 				hits = append(hits, strings.TrimSpace(l))
 			}
 		}

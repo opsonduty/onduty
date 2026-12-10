@@ -263,7 +263,7 @@ func collectWebroot(_ context.Context, env *Env) *Fact {
 		user := webUser(env, s, comms)
 		id, known := lookupUser(env, user)
 
-		perm := scanLogs(env, s.errLogs, webPermRe, 256<<10)
+		perm := scanRequestLogs(env, s.errLogs, webPermRe, 256<<10)
 		denied := map[string]int{}
 		for _, e := range perm.evidence {
 			for _, l := range strings.Split(e.Excerpt, "\n") {
