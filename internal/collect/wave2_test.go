@@ -140,6 +140,12 @@ func TestCronInterval(t *testing.T) {
 		"@daily": 24 * time.Hour, "*/5 * * * *": 5 * time.Minute, "15 * * * *": time.Hour,
 		"15 1 * * *": 24 * time.Hour, "0 3 * * 0": 7 * 24 * time.Hour, "0 3 1 * *": 31 * 24 * time.Hour,
 		"0 */6 * * *": 6 * time.Hour, "0 1,13 * * *": 12 * time.Hour,
+		// Day restrictions: the longest gap between runs, not the hourly step.
+		"0 * * * 1-5": 3 * 24 * time.Hour, "0 */2 * * mon-fri": 3 * 24 * time.Hour,
+		"30 * * * 1,3,5": 3 * 24 * time.Hour, "0 * * * 0,6": 6 * 24 * time.Hour,
+		"0 9 * * 1-7": 24 * time.Hour, "*/15 * * * 0-6/2": 2 * 24 * time.Hour,
+		"0 * 1 * *": 31 * 24 * time.Hour, "0 * 1,15 * 1": 7 * 24 * time.Hour,
+		"0 * * 1 *": 366 * 24 * time.Hour,
 	} {
 		if got := cronInterval(in); got != want {
 			t.Errorf("%q: got %v want %v", in, got, want)
@@ -183,6 +189,38 @@ func TestCronSilentFailure(t *testing.T) {
 	}
 	if r := by["/etc/cron.daily/backup.sh"]; r == nil || !strings.Contains(r["skip_reason"].(string), "name") {
 		t.Errorf("run-parts: %v", r)
+	}
+}
+
+// TestCronWeekdayJobNotStaleOnMonday: an hourly weekday job last wrote its
+// log Friday night; on Monday morning that is normal, not a stale job.
+func TestCronWeekdayJobNotStaleOnMonday(t *testing.T) {
+	mon := time.Date(2026, 12, 14, 8, 0, 0, 0, time.Local)
+	files := map[string]string{
+		"/proc/5/comm":           "cron\n",
+		"/etc/cron.d/sync":       "0 * * * 1-5 root /usr/local/bin/sync.sh >> /var/log/sync.log 2>&1\n",
+		"/usr/local/bin/sync.sh": "#!/bin/sh\n",
+		"/var/log/sync.log":      "synced\n",
+	}
+	env := testEnv(t, files, nil)
+	env.Now = func() time.Time { return mon }
+	_ = os.Chmod(filepath.Join(env.Files.Root, "/usr/local/bin/sync.sh"), 0o755)
+	fri := time.Date(2026, 12, 11, 23, 0, 0, 0, time.Local)
+	_ = os.Chtimes(filepath.Join(env.Files.Root, "/var/log/sync.log"), fri, fri)
+	_ = os.Chtimes(filepath.Join(env.Files.Root, "/etc/cron.d/sync"), fri.AddDate(0, -1, 0), fri.AddDate(0, -1, 0))
+	for _, r := range collectCron(context.Background(), env).Records {
+		if r.Fields["stale"] == true {
+			t.Errorf("weekday job stale on Monday: %v", r.Fields)
+		}
+	}
+	// A week without output is still stale.
+	env.Now = func() time.Time { return fri.AddDate(0, 0, 10) }
+	stale := false
+	for _, r := range collectCron(context.Background(), env).Records {
+		stale = stale || r.Fields["stale"] == true
+	}
+	if !stale {
+		t.Error("10 days without output should be stale")
 	}
 }
 

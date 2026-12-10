@@ -30,8 +30,102 @@ var (
 	runPartsOKRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
-// cronInterval approximates how often a schedule fires.
+// cronInterval approximates the longest time between two runs of a
+// schedule: how often it fires within a day, but never less than the
+// longest gap its day restrictions allow (an hourly job on weekdays only
+// does not run from Friday night to Monday).
 func cronInterval(sched string) time.Duration {
+	d := cronEvery(sched)
+	if f := strings.Fields(sched); len(f) == 5 {
+		d = max(d, cronDayGap(f[2], f[3], f[4]))
+	}
+	return d
+}
+
+// cronDayGap is the longest gap the day-of-month, month and day-of-week
+// fields allow (0 when every day is allowed). When both day fields are
+// restricted cron runs on either, so the shorter gap applies.
+func cronDayGap(dom, month, dow string) time.Duration {
+	const day = 24 * time.Hour
+	switch {
+	case month != "*":
+		return 366 * day
+	case dom != "*" && dow != "*":
+		return min(31*day, dowGap(dow))
+	case dom != "*":
+		return 31 * day
+	case dow != "*":
+		return dowGap(dow)
+	}
+	return 0
+}
+
+var dowNames = map[string]int{"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
+
+// dowGap is the longest gap between allowed days of the week, e.g. 3 days
+// for "1-5" (Friday to Monday). Unparseable fields count as a week.
+func dowGap(field string) time.Duration {
+	const day = 24 * time.Hour
+	num := func(s string) (int, bool) {
+		if n, ok := dowNames[strings.ToLower(s)]; ok {
+			return n, true
+		}
+		n, err := strconv.Atoi(s)
+		return n % 7, err == nil && n >= 0 && n <= 7
+	}
+	var on [7]bool
+	for _, item := range strings.Split(field, ",") {
+		rng, stepS, hasStep := strings.Cut(item, "/")
+		stepN := 1
+		if hasStep {
+			n, err := strconv.Atoi(stepS)
+			if err != nil || n <= 0 {
+				return 7 * day
+			}
+			stepN = n
+		}
+		lo, hi := 0, 6
+		if rng != "*" {
+			a, b, isRange := strings.Cut(rng, "-")
+			var ok bool
+			if lo, ok = num(a); !ok {
+				return 7 * day
+			}
+			hi = lo
+			if isRange {
+				if hi, ok = num(b); !ok {
+					return 7 * day
+				}
+				if b == "7" {
+					hi = 7
+				}
+			}
+		}
+		for d := lo; d <= hi; d += stepN {
+			on[d%7] = true
+		}
+	}
+	gap, prev, first := 0, -1, -1
+	for d := 0; d < 7; d++ {
+		if !on[d] {
+			continue
+		}
+		if prev >= 0 {
+			gap = max(gap, d-prev)
+		} else {
+			first = d
+		}
+		prev = d
+	}
+	if prev < 0 {
+		return 7 * day
+	}
+	gap = max(gap, first+7-prev) // wrap around the week
+	return time.Duration(gap) * day
+}
+
+// cronEvery approximates how often a schedule fires within the days it runs.
+func cronEvery(sched string) time.Duration {
 	switch sched {
 	case "@hourly":
 		return time.Hour
@@ -71,15 +165,7 @@ func cronInterval(sched string) time.Duration {
 	if f[1] != "*" && strings.Contains(f[1], ",") {
 		return 24 * time.Hour / time.Duration(strings.Count(f[1], ",")+1)
 	}
-	switch {
-	case f[2] == "*" && f[4] == "*" && f[3] == "*":
-		return 24 * time.Hour
-	case f[4] != "*" && f[2] == "*":
-		return 7 * 24 * time.Hour
-	case f[3] == "*":
-		return 31 * 24 * time.Hour
-	}
-	return 366 * 24 * time.Hour
+	return 24 * time.Hour // once a day; day restrictions: cronDayGap
 }
 
 // parseCrontab reads one crontab. System crontabs (/etc/crontab,
