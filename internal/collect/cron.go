@@ -2,7 +2,9 @@ package collect
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"regexp"
 	"sort"
@@ -280,6 +282,7 @@ func collectCron(ctx context.Context, env *Env) *Fact {
 		}
 	}
 
+	var unchecked []string // commands/outputs this user cannot stat
 	for _, j := range jobs {
 		fields := map[string]any{
 			"kind": "job", "job": j.schedule + " " + truncate(j.command, 160), "user": j.user, "source": j.source,
@@ -289,7 +292,12 @@ func collectCron(ctx context.Context, env *Env) *Fact {
 		problem := false
 
 		if c := firstCommand(j.command); c != "" {
-			if info, err := env.Files.StatMeta(c); err != nil {
+			if info, err := env.Files.StatMeta(c); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				// Permission denied (not root, a 0700 /root) or outside what
+				// onduty may stat: unknown, not missing.
+				fields["command_unchecked"], fields["command"] = true, c
+				unchecked = append(unchecked, c)
+			} else if err != nil {
 				fields["command_missing"], fields["command"] = true, c
 				ev = append(ev, Evidence{Source: "stat " + c, Excerpt: c + ": no such file (the job fails every time it runs)"})
 				problem = true
@@ -326,6 +334,9 @@ func collectCron(ctx context.Context, env *Env) *Fact {
 						problem = true
 					}
 				}
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				fields["output_unchecked"] = true
+				unchecked = append(unchecked, out)
 			} else if cronRunning && j.interval >= time.Hour {
 				// Never written although the crontab is older than two runs.
 				if ci, err := env.Files.StatMeta(j.source); err == nil && now.Sub(ci.ModTime()) > 2*j.interval+time.Hour {
@@ -413,6 +424,9 @@ func collectCron(ctx context.Context, env *Env) *Fact {
 		f.add(map[string]any{
 			"kind": "daemon", "job": "cron", "cron_errors": scan.count, "last_error": scan.last, "cron_running": cronRunning,
 		}, scan.evidence...)
+	}
+	if len(unchecked) > 0 {
+		env.vis().limit(fmt.Sprintf("cron: %d job command(s) or output file(s) could not be checked as this user, e.g. %s", len(unchecked), unchecked[0]))
 	}
 	sort.SliceStable(f.Records, func(i, j int) bool { return cronScore(f.Records[i].Fields) > cronScore(f.Records[j].Fields) })
 	return f

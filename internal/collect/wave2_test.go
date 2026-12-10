@@ -224,6 +224,37 @@ func TestCronWeekdayJobNotStaleOnMonday(t *testing.T) {
 	}
 }
 
+// TestCronUnreadableIsNotMissing: as non-root, a job under /root cannot be
+// stat'ed. That is unknown, not "command missing" or "never written".
+func TestCronUnreadableIsNotMissing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can stat anything")
+	}
+	env := testEnv(t, map[string]string{
+		"/proc/5/comm":        "cron\n",
+		"/etc/crontab":        "0 2 * * * root /root/backup.sh > /root/backup.log 2>&1\n",
+		"/root/backup.sh":     "#!/bin/sh\n",
+		"/root/backup.log":    "ok\n",
+		"/etc/debian_version": "12\n",
+	}, nil)
+	env.Vis = NewVisibility()
+	env.Files.Vis = env.Vis
+	old := time.Now().AddDate(0, -1, 0)
+	_ = os.Chtimes(filepath.Join(env.Files.Root, "/etc/crontab"), old, old)
+	root := filepath.Join(env.Files.Root, "root")
+	if err := os.Chmod(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	// No problem found, so no record: the job is not reported at all.
+	if f := collectCron(context.Background(), env); len(f.Records) != 0 {
+		t.Errorf("unreadable job reported as a problem: %+v", f.Records)
+	}
+	if _, limits := env.Vis.Snapshot(); len(limits) != 1 || !strings.Contains(limits[0], "/root/backup.sh") {
+		t.Errorf("limits: %v", limits)
+	}
+}
+
 func TestWebrootPermissions(t *testing.T) {
 	env := testEnv(t, map[string]string{
 		"/etc/debian_version":         "12\n",
