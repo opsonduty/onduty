@@ -3,6 +3,7 @@
 #
 #   bench/run.sh              # all scenarios
 #   SCEN_DIR=bench/blind bench/run.sh # another scenario set (relative to the repo root or absolute)
+#                             (bench/blind is scored with score -any: keywords vs any finding)
 #   bench/run.sh disk-full    # only the named ones
 #   KEEP=1 bench/run.sh ...   # keep containers and reports for debugging
 #   DISTRO=almalinux:9 bench/run.sh   # base image (default debian:12)
@@ -25,6 +26,10 @@ SCEN_DIR="${SCEN_DIR:-bench/scenarios}"
 case "$SCEN_DIR" in /*) SCEN="$SCEN_DIR" ;; *) SCEN="$ROOT/$SCEN_DIR" ;; esac
 [ -d "$SCEN" ] || { echo "SCEN_DIR $SCEN_DIR: no such directory"; exit 2; }
 SET="$(basename "$SCEN")"
+# The blind holdout set is scored by keywords against any finding: its
+# expected finding ids were never seen while writing playbooks.
+SCORE_FLAGS=()
+[ "$SET" = blind ] && SCORE_FLAGS=(-any)
 TAG="$(echo "$DISTRO" | tr ':/' '--')"
 RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$}"
 OUT="${OUT:-$ROOT/bench/out/run-$RUN_ID}"
@@ -100,7 +105,7 @@ for s in "${scenarios[@]}"; do
     [ "${KEEP:-0}" = 1 ] || docker rm -f "$name" >/dev/null 2>&1
     continue
   fi
-  if verdict=$("$OUT/score" "$dir/expected.yaml" "$report" 2>&1); then
+  if verdict=$("$OUT/score" "${SCORE_FLAGS[@]}" "$dir/expected.yaml" "$report" 2>&1); then
     pass=$((pass + 1)); results+=("PASS  $s  $verdict"); echo PASS
   else
     results+=("FAIL  $s  $verdict"); echo FAIL

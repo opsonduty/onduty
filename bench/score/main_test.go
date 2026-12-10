@@ -32,3 +32,27 @@ func TestScore(t *testing.T) {
 		}
 	}
 }
+
+func TestScoreAny(t *testing.T) {
+	f := func(id, summary string) map[string]any { return map[string]any{"id": id, "summary": summary} }
+	disk := []want{{Finding: "disk-full", Keywords: []string{"/data"}}}
+	cases := []struct {
+		name string
+		exp  expected
+		rep  report
+		pass bool
+	}{
+		{"other id, keyword hit", expected{Expect: disk, Exact: true}, report{Findings: []map[string]any{f("disk-growing", "/data grows")}}, true},
+		{"right id, no keyword", expected{Expect: disk}, report{Findings: []map[string]any{f("disk-full", "/var is full")}}, false},
+		{"keyword only in id", expected{Expect: []want{{Finding: "x", Keywords: []string{"oom"}}}}, report{Findings: []map[string]any{f("oom-kill", "killed")}}, false},
+		{"unrelated extra, exact", expected{Expect: disk, Exact: true}, report{Findings: []map[string]any{f("a", "/data"), f("b", "load")}}, false},
+		{"two findings same keyword, exact", expected{Expect: disk, Exact: true}, report{Findings: []map[string]any{f("a", "/data"), f("b", "/data too")}}, true},
+		{"healthy", expected{Exact: true}, report{}, true},
+		{"healthy with finding", expected{Exact: true}, report{Findings: []map[string]any{f("a", "x")}}, false},
+	}
+	for _, tc := range cases {
+		if got, why := scoreAny(tc.exp, tc.rep); got != tc.pass {
+			t.Errorf("%s: pass=%v (%s), want %v", tc.name, got, why, tc.pass)
+		}
+	}
+}
