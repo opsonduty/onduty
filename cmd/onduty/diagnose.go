@@ -23,6 +23,7 @@ type diagnoseOpts struct {
 	model   string
 	format  string
 	output  string
+	cfgErr  error // config could not be loaded: report without the LLM
 }
 
 func newDiagnoseCmd() *cobra.Command {
@@ -35,9 +36,16 @@ func newDiagnoseCmd() *cobra.Command {
 			"Nothing on the machine is changed.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfgPath, _ := cmd.Flags().GetString("config")
+			// The config only configures the LLM call: a broken one must not
+			// cost the playbook report. It does cost the summary: falling
+			// back to defaults could send the report to a provider other
+			// than the one configured (a local model, a gateway).
 			cfg, err := config.Load(cfgPath)
 			if err != nil {
-				return err
+				o.cfgErr = err
+				if !o.noLLM && !o.offline {
+					fmt.Fprintf(cmd.ErrOrStderr(), "onduty: %v; no LLM summary\n", err)
+				}
 			}
 			if o.model != "" { // flag beats config file and ONDUTY_LLM_MODEL
 				cfg.LLM.Model = o.model
@@ -82,6 +90,8 @@ func runDiagnose(cmd *cobra.Command, cfg config.Config, o diagnoseOpts) error {
 		rep.SummaryNote = "LLM summary disabled (--offline implies --no-llm)."
 	case o.noLLM:
 		rep.SummaryNote = "LLM summary disabled (--no-llm)."
+	case o.cfgErr != nil:
+		rep.SummaryNote = fmt.Sprintf("No LLM summary: %v.", o.cfgErr)
 	default:
 		summarize(ctx, cfg, rep)
 	}

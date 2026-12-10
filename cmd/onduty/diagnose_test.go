@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -77,5 +78,48 @@ func TestOfflineImpliesNoLLM(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "--offline implies --no-llm") {
 		t.Fatal("summary_note does not explain why there is no summary")
+	}
+}
+
+// TestBrokenConfigStillReports: the config only configures the LLM; a
+// malformed one must not cost the playbook report. With the LLM path it
+// costs the summary (no call with guessed defaults), and says so.
+func TestBrokenConfigStillReports(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+	defer srv.Close()
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("ANTHROPIC_API_KEY", "k")
+	t.Setenv("ANTHROPIC_BASE_URL", srv.URL)
+	if err := os.MkdirAll(dir+"/onduty", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/onduty/config.yaml", []byte("llm: claude\n  max_tokens: 16k\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"diagnose", "-f", "json", "--no-llm"}, {"diagnose", "-f", "json"}, {"diagnose", "-f", "json", "--config", dir + "/missing.yaml", "--no-llm"}} {
+		root := newRootCmd()
+		var out, errOut bytes.Buffer
+		root.SetOut(&out)
+		root.SetErr(&errOut)
+		root.SetArgs(args)
+		if err := root.Execute(); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		var rep struct {
+			Findings    []any  `json:"findings"`
+			Collectors  []any  `json:"collectors"`
+			SummaryNote string `json:"summary_note"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &rep); err != nil || len(rep.Collectors) == 0 {
+			t.Fatalf("%v: no report: %v %q", args, err, out.String())
+		}
+		if len(args) == 3 && (!strings.Contains(rep.SummaryNote, "config") || !strings.Contains(errOut.String(), "config")) {
+			t.Errorf("%v: config error not explained: note %q stderr %q", args, rep.SummaryNote, errOut.String())
+		}
+	}
+	if called {
+		t.Error("called the LLM with a config that did not load")
 	}
 }
