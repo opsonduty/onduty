@@ -4,16 +4,20 @@
 #   bench/matrix.sh                         # default distros
 #   bench/matrix.sh ubuntu:24.04 debian:12  # chosen distros
 #   AS_USER=nobody bench/matrix.sh          # onduty as a non-root user
+#
+# Parallel-safe like run.sh: one RUN_ID and one output dir for all distros.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${OUT:-$ROOT/bench/out}"
+RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$}"
+OUT="${OUT:-$ROOT/bench/out/run-$RUN_ID}"
+mkdir -p "$OUT"
 if [ $# -gt 0 ]; then distros=("$@"); else distros=(ubuntu:24.04 debian:12 almalinux:9 rockylinux:9); fi
 
 declare -A cell score
 scen=()
 for d in "${distros[@]}"; do
   log="$OUT/matrix-$(echo "$d" | tr ':/' '--')${AS_USER:+-$AS_USER}.log"
-  DISTRO="$d" OUT="$OUT" "$ROOT/bench/run.sh" >"$log" 2>&1
+  DISTRO="$d" OUT="$OUT" RUN_ID="$RUN_ID" "$ROOT/bench/run.sh" >"$log" 2>&1
   score[$d]="$(grep '^Score:' "$log" | awk '{print $2}')"
   while read -r verdict name rest; do
     cell["$name|$d"]="$verdict"

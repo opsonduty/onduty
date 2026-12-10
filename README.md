@@ -62,8 +62,8 @@ visibility". As non-root, the kernel log is also unavailable (`dmesg` is
 restricted), so OOM kills are found through cgroup counters, without process names.
 
 `bench/run.sh` runs one distro (`DISTRO=almalinux:9`), `bench/matrix.sh` all of
-them. Needs Docker. Do not run two benchmarks at once: they share container
-names and `bench/out/`.
+them. Needs Docker. Runs are parallel-safe: each gets its own container names
+and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
 
 ## Usage
 

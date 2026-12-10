@@ -7,6 +7,11 @@
 #   DISTRO=almalinux:9 bench/run.sh   # base image (default debian:12)
 #   AS_USER=nobody bench/run.sh       # run onduty as this user inside the container
 #
+# Runs are parallel-safe: each has a RUN_ID (default: timestamp + PID) that
+# prefixes its container names and gives it its own output directory,
+# bench/out/run-<RUN_ID>/ (binaries, reports, logs); bench/out/latest points
+# at the newest. Only this run's containers are removed on exit.
+#
 # Each scenario is a container that breaks itself (setup.sh) and then
 # touches /tmp/onduty-ready. onduty is bind-mounted read-only and run with
 # `diagnose --no-llm --format json`; bench/score compares the report with
@@ -16,10 +21,19 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DISTRO="${DISTRO:-debian:12}"
 TAG="$(echo "$DISTRO" | tr ':/' '--')"
-OUT="${OUT:-$ROOT/bench/out}"
+RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$}"
+OUT="${OUT:-$ROOT/bench/out/run-$RUN_ID}"
 RUNOUT="$OUT/$TAG${AS_USER:+-$AS_USER}"
 mkdir -p "$OUT" "$RUNOUT"
-echo "==> distro $DISTRO${AS_USER:+, onduty runs as $AS_USER}"
+ln -sfn "$OUT" "$ROOT/bench/out/latest" 2>/dev/null || true
+PREFIX="onduty-bench-$RUN_ID"
+cleanup() {
+  [ "${KEEP:-0}" = 1 ] && return
+  docker ps -aq --filter "name=^$PREFIX-" | xargs -r docker rm -f >/dev/null 2>&1
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+echo "==> run $RUN_ID, distro $DISTRO${AS_USER:+, onduty runs as $AS_USER}, output $OUT"
 
 echo "==> building onduty (static) and scorer"
 ( cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$OUT/onduty" ./cmd/onduty ) \
@@ -38,7 +52,7 @@ results=()
 for s in "${scenarios[@]}"; do
   dir="$ROOT/bench/scenarios/$s"
   total=$((total + 1))
-  name="onduty-bench-$s-$TAG"
+  name="$PREFIX-$s-$TAG"
   img="onduty-bench/$s:$TAG"
   report="$RUNOUT/$s.json"
   rm -f "$report"
