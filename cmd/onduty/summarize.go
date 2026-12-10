@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ricmmartins/onduty/internal/config"
-	"github.com/ricmmartins/onduty/internal/llm"
-	"github.com/ricmmartins/onduty/internal/report"
+	"github.com/opsonduty/onduty/internal/config"
+	"github.com/opsonduty/onduty/internal/llm"
+	"github.com/opsonduty/onduty/internal/report"
 )
 
 // summarize adds an LLM summary to rep. Any failure leaves the playbook

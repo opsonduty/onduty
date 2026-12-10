@@ -14,7 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/ricmmartins/onduty/internal/collect"
+	"github.com/opsonduty/onduty/internal/collect"
 )
 
 // Severity of a finding.

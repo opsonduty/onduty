@@ -10,11 +10,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/ricmmartins/onduty/internal/collect"
-	"github.com/ricmmartins/onduty/internal/config"
-	"github.com/ricmmartins/onduty/internal/playbook"
-	"github.com/ricmmartins/onduty/internal/report"
-	"github.com/ricmmartins/onduty/playbooks"
+	"github.com/opsonduty/onduty/internal/collect"
+	"github.com/opsonduty/onduty/internal/config"
+	"github.com/opsonduty/onduty/internal/playbook"
+	"github.com/opsonduty/onduty/internal/report"
+	"github.com/opsonduty/onduty/playbooks"
 )
 
 type diagnoseOpts struct {

@@ -3,16 +3,16 @@
 # SHA-256 against the release's checksums.txt and installs it. Never needs
 # root: the default target is ~/.local/bin.
 #
-#   curl -fsSL https://raw.githubusercontent.com/ricmmartins/onduty/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | sh
 #
 # Environment:
 #   ONDUTY_VERSION       release tag to install, e.g. v0.1.0 (default: latest)
 #   ONDUTY_INSTALL_DIR   where to put the binary (default: ~/.local/bin)
 #   ONDUTY_BASE_URL      download base, for mirrors/testing
-#                        (default: https://github.com/ricmmartins/onduty/releases)
+#                        (default: https://github.com/opsonduty/onduty/releases)
 set -eu
 
-REPO_URL="https://github.com/ricmmartins/onduty/releases"
+REPO_URL="https://github.com/opsonduty/onduty/releases"
 
 say() { printf 'onduty-install: %s\n' "$*" >&2; }
 die() { say "error: $*"; exit 1; }

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ricmmartins/onduty/internal/collect"
-	"github.com/ricmmartins/onduty/internal/playbook"
+	"github.com/opsonduty/onduty/internal/collect"
+	"github.com/opsonduty/onduty/internal/playbook"
 )
 
 // Evidence is collected output with a stable id (E1, E2, ...) that the

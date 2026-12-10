@@ -1,5 +1,9 @@
 # onduty
 
+[![ci](https://github.com/opsonduty/onduty/actions/workflows/ci.yml/badge.svg)](https://github.com/opsonduty/onduty/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/opsonduty/onduty)](https://github.com/opsonduty/onduty/releases)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 **A senior sysadmin on call for every Linux box.**
 
 onduty diagnoses a plain Linux server (VPS, cloud VM, bare metal, cPanel/Plesk
@@ -113,7 +117,7 @@ and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ricmmartins/onduty/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | sh
 ```
 
 Downloads the static binary for your CPU (linux amd64 or arm64) from the

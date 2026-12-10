@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ricmmartins/onduty/internal/collect"
-	"github.com/ricmmartins/onduty/internal/playbook"
+	"github.com/opsonduty/onduty/internal/collect"
+	"github.com/opsonduty/onduty/internal/playbook"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

@@ -10,9 +10,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/ricmmartins/onduty/internal/config"
-	"github.com/ricmmartins/onduty/internal/mask"
-	"github.com/ricmmartins/onduty/internal/report"
+	"github.com/opsonduty/onduty/internal/config"
+	"github.com/opsonduty/onduty/internal/mask"
+	"github.com/opsonduty/onduty/internal/report"
 )
 
 // Provider is an LLM backend.
