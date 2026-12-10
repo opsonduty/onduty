@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"github.com/spf13/cobra"
 )
 
@@ -25,7 +26,7 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print the onduty version",
 		Run: func(cmd *cobra.Command, _ []string) {
-			cmd.Println("onduty", version)
+			fmt.Fprintln(cmd.OutOrStdout(), "onduty", version)
 		},
 	}
 }
