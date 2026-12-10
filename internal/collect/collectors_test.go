@@ -30,12 +30,22 @@ func (f fakeRunner) Run(_ context.Context, name string, args ...string) (Result,
 	return Result{}, ErrNotFound
 }
 
+const isoLayout = "2006-01-02T15:04:05"
+
+// ago formats a log timestamp d before now, so fixtures stay inside the
+// recency window whatever day the tests run.
+func ago(d time.Duration, layout string) string { return testNow().Add(-d).Format(layout) }
+
+// testNow is the clock of testEnv. Shift it to check no test depends on
+// the day it runs.
+var testNow = time.Now
+
 func testEnv(t *testing.T, files map[string]string, run fakeRunner) *Env {
 	return &Env{
 		Runner: run, Files: fixtureRoot(t, files),
 		Statfs: func(string) (FSStat, error) { return FSStat{}, os.ErrNotExist },
 		Sleep:  func(context.Context, time.Duration) error { return nil },
-		Now:    time.Now, CPUSample: time.Millisecond,
+		Now:    testNow, CPUSample: time.Millisecond,
 	}
 }
 
@@ -197,7 +207,7 @@ func TestServicesIgnoreUnitFilesWithoutSystemd(t *testing.T) {
 }
 
 func TestCertsFromNginxConfig(t *testing.T) {
-	certPEM := selfSigned(t, "shop.example.test", time.Now().Add(72*time.Hour))
+	certPEM := selfSigned(t, "shop.example.test", testNow().Add(72*time.Hour))
 	env := testEnv(t, map[string]string{
 		"/etc/nginx/conf.d/shop.conf": "server {\n  ssl_certificate /etc/ssl/shop/fullchain.pem;\n  ssl_certificate_key /etc/ssl/shop/privkey.pem;\n}\n",
 		"/etc/ssl/shop/fullchain.pem": certPEM,
@@ -221,7 +231,7 @@ func selfSigned(t *testing.T, cn string, notAfter time.Time) string {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, DNSNames: []string{cn},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: notAfter,
+		NotBefore: testNow().Add(-time.Hour), NotAfter: notAfter,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {

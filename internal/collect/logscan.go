@@ -5,7 +5,9 @@ import (
 	"io/fs"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // logsIn lists files directly in dir whose name matches re (no recursion).
@@ -93,19 +95,94 @@ type logScan struct {
 	unreadable []string
 }
 
+// logRecent is how far back a log line may be to say something is wrong
+// now. Older lines describe a problem that may long be fixed.
+const logRecent = 24 * time.Hour
+
+type scanOpts struct {
+	requests bool      // include request-scoped lines (see requestLineRe)
+	since    time.Time // skip lines with a timestamp before this (zero: no window)
+}
+
 // scanLogs tails each file (up to maxBytes) and collects lines matching re,
 // keeping up to 5 lines per file as evidence. Lines about one client request
 // are skipped: see requestLineRe.
 func scanLogs(env *Env, paths []string, re *regexp.Regexp, maxBytes int64) logScan {
-	return scanLogsWith(env, paths, re, maxBytes, false)
+	return scanLogsWith(env, paths, re, maxBytes, scanOpts{})
 }
 
-// scanRequestLogs is scanLogs including request-scoped lines.
+// scanRecentLogs is scanLogs limited to lines from the last logRecent.
+// Lines without a recognisable timestamp are kept.
+func scanRecentLogs(env *Env, paths []string, re *regexp.Regexp, maxBytes int64) logScan {
+	return scanLogsWith(env, paths, re, maxBytes, scanOpts{since: env.Now().Add(-logRecent)})
+}
+
+// scanRequestLogs is scanRecentLogs including request-scoped lines.
 func scanRequestLogs(env *Env, paths []string, re *regexp.Regexp, maxBytes int64) logScan {
-	return scanLogsWith(env, paths, re, maxBytes, true)
+	return scanLogsWith(env, paths, re, maxBytes, scanOpts{requests: true, since: env.Now().Add(-logRecent)})
 }
 
-func scanLogsWith(env *Env, paths []string, re *regexp.Regexp, maxBytes int64, requests bool) logScan {
+// tooOld reports whether line carries a timestamp before since.
+func tooOld(line string, since time.Time) bool {
+	if since.IsZero() {
+		return false
+	}
+	t, ok := logTime(line, since.Add(logRecent))
+	return ok && t.Before(since)
+}
+
+var (
+	logISORe    = regexp.MustCompile(`^\[?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,]\d+)?(Z|[+-]\d{2}:?\d{2})?`)
+	logSlashRe  = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})`)                                         // nginx
+	logSyslogRe = regexp.MustCompile(`^([A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2})`)                                     // syslog, no year
+	logApacheRe = regexp.MustCompile(`^\[[A-Z][a-z]{2} ([A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2})(?:\.\d+)? (\d{4})\]`) // apache
+	logFPMRe    = regexp.MustCompile(`^\[(\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2}:\d{2})`)                               // php-fpm
+)
+
+// logTime reads the timestamp at the start of a log line in the common
+// formats (ISO 8601 incl. journalctl short-iso, nginx, syslog, apache,
+// php-fpm). Times without a zone are local. A syslog time has no year: it
+// is taken as the latest one not after now.
+func logTime(line string, now time.Time) (time.Time, bool) {
+	line = strings.TrimSpace(line)
+	if m := logISORe.FindStringSubmatch(line); m != nil {
+		if m[3] != "" {
+			z := strings.Replace(m[3], ":", "", 1)
+			if z == "Z" {
+				z = "+0000"
+			}
+			t, err := time.Parse("2006-01-02 15:04:05 -0700", m[1]+" "+m[2]+" "+z)
+			return t, err == nil
+		}
+		t, err := time.ParseInLocation("2006-01-02 15:04:05", m[1]+" "+m[2], time.Local)
+		return t, err == nil
+	}
+	if m := logSlashRe.FindStringSubmatch(line); m != nil {
+		t, err := time.ParseInLocation("2006/01/02 15:04:05", m[1], time.Local)
+		return t, err == nil
+	}
+	if m := logApacheRe.FindStringSubmatch(line); m != nil {
+		t, err := time.ParseInLocation("Jan _2 15:04:05 2006", m[1]+" "+m[2], time.Local)
+		return t, err == nil
+	}
+	if m := logFPMRe.FindStringSubmatch(line); m != nil {
+		t, err := time.ParseInLocation("02-Jan-2006 15:04:05", m[1], time.Local)
+		return t, err == nil
+	}
+	if m := logSyslogRe.FindStringSubmatch(line); m != nil {
+		t, err := time.ParseInLocation("Jan _2 15:04:05 2006", m[1]+" "+strconv.Itoa(now.Year()), time.Local)
+		if err != nil {
+			return time.Time{}, false
+		}
+		if t.After(now.Add(24 * time.Hour)) {
+			t = t.AddDate(-1, 0, 0)
+		}
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+func scanLogsWith(env *Env, paths []string, re *regexp.Regexp, maxBytes int64, o scanOpts) logScan {
 	var s logScan
 	for _, p := range paths {
 		b, err := env.Files.Tail(p, maxBytes)
@@ -118,7 +195,7 @@ func scanLogsWith(env *Env, paths []string, re *regexp.Regexp, maxBytes int64, r
 		}
 		var hits []string
 		for _, l := range strings.Split(string(b), "\n") {
-			if re.MatchString(l) && (requests || !requestLineRe.MatchString(l)) {
+			if re.MatchString(l) && (o.requests || !requestLineRe.MatchString(l)) && !tooOld(l, o.since) {
 				hits = append(hits, strings.TrimSpace(l))
 			}
 		}

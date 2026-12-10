@@ -237,7 +237,7 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 	fields["first_error"] = firstErr
 	ev = append(ev, Evidence{Source: "DNS query \". NS\" to each nameserver, UDP port 53  [like dig @server . NS]", Excerpt: strings.Join(lines, "\n")})
 
-	scan := scanLogs(env, appLogs(env), resolveFailRe, 256<<10)
+	scan := scanRecentLogs(env, appLogs(env), resolveFailRe, 256<<10)
 	fields["log_hits"], fields["last_hit"] = scan.count, scan.last
 	ev = append(ev, scan.evidence...)
 	f.add(fields, ev...)

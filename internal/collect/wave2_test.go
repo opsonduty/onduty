@@ -106,7 +106,7 @@ func utmpRec(typ int16, user, line, host string, t time.Time) []byte {
 }
 
 func TestFail2banBansAdmin(t *testing.T) {
-	now := time.Now()
+	now := testNow()
 	wtmp := string(utmpRec(7, "ops", "pts/0", "192.0.2.50", now.Add(-time.Hour))) + string(utmpRec(8, "", "pts/0", "", now))
 	env := testEnv(t, map[string]string{
 		"/var/log/auth.log": "Dec  9 10:00:00 web1 sshd[1]: Accepted publickey for deploy from 198.51.100.23 port 5555 ssh2\n" +
@@ -194,7 +194,7 @@ func TestWebrootPermissions(t *testing.T) {
 		"/etc/passwd":                 "root:x:0:0::/root:/bin/sh\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n",
 		"/etc/group":                  "root:x:0:\nwww-data:x:33:\n",
 		"/var/www/shop/index.html":    "<h1>shop</h1>",
-		"/var/log/nginx/error.log":    `2026/12/10 10:00:00 [error] 9#9: *1 open() "/var/www/shop/index.html" failed (13: Permission denied), client: 127.0.0.1` + "\n",
+		"/var/log/nginx/error.log":    ago(time.Hour, "2006/01/02 15:04:05") + ` [error] 9#9: *1 open() "/var/www/shop/index.html" failed (13: Permission denied), client: 127.0.0.1` + "\n",
 		"/var/log/nginx/access.log":   `127.0.0.1 - - [10/Dec/2026:10:00:00 +0000] "GET / HTTP/1.1" 403 153 "-" "curl"` + "\n",
 	}, nil)
 	// The fixture files are owned by the test user, not www-data: mode 700
@@ -222,8 +222,8 @@ func TestTimeSync(t *testing.T) {
 	tracking := "Reference ID    : 00000000 ()\nStratum         : 0\nSystem time     : 0.000000000 seconds slow of NTP time\nLeap status     : Not synchronised\n"
 	env := testEnv(t, map[string]string{
 		"/proc/9/comm":      "chronyd\n",
-		"/var/log/app.log":  "2026-12-10 10:00:00 sync: x509: certificate has expired or is not yet valid: current time 2026-01-01T00:00:00Z is before 2026-03-01T00:00:00Z\n",
-		"/var/log/messages": "Dec 10 10:00:00 web1 chronyd[9]: System clock wrong by 3600.5 seconds\n",
+		"/var/log/app.log":  ago(time.Hour, "2006-01-02 15:04:05") + " sync: x509: certificate has expired or is not yet valid: current time 2026-01-01T00:00:00Z is before 2026-03-01T00:00:00Z\n",
+		"/var/log/messages": ago(time.Hour, time.Stamp) + " web1 chronyd[9]: System clock wrong by 3600.5 seconds\n",
 	}, fakeRunner{"chronyc -n tracking": {Stdout: tracking}})
 	f := collectTimeSync(context.Background(), env)
 	r := f.Records[0].Fields
@@ -235,7 +235,7 @@ func TestTimeSync(t *testing.T) {
 		t.Errorf("offset: %v", r["offset_abs_s"])
 	}
 
-	env = testEnv(t, map[string]string{"/var/log/messages": "Dec 10 10:00:00 web1 chronyd[9]: System clock wrong by 3600.5 seconds\n"}, nil)
+	env = testEnv(t, map[string]string{"/var/log/messages": ago(time.Hour, time.Stamp) + " web1 chronyd[9]: System clock wrong by 3600.5 seconds\n"}, nil)
 	r = collectTimeSync(context.Background(), env).Records[0].Fields
 	if r["offset_s"] != -3600.5 || !strings.Contains(r["offset_text"].(string), "behind") {
 		t.Errorf("offset from log: %v %v", r["offset_s"], r["offset_text"])

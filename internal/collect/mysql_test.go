@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMySQLTooManyConnections(t *testing.T) {
@@ -22,7 +23,7 @@ func TestMySQLTooManyConnections(t *testing.T) {
 		"/proc/net/tcp":                           tcp,
 		"/etc/mysql/my.cnf":                       "[client]\nmax_connections = 9999\n[mysqld]\nmax_connections = 500\n",
 		"/etc/mysql/mariadb.conf.d/60-tuning.cnf": "[mariadb]\nmax-connections=3 # tiny\n",
-		"/var/log/shop/app.log":                   "2026-12-10T10:00:00 shop: ok\n2026-12-10T10:00:01 shop: ERROR 1040 (HY000): Too many connections\n",
+		"/var/log/shop/app.log":                   ago(time.Hour, isoLayout) + " shop: ok\n" + ago(time.Hour, isoLayout) + " shop: ERROR 1040 (HY000): Too many connections\n",
 		// one listening socket, two accepted clients, one client end (no path), one other server
 		"/proc/net/unix": "Num       RefCount Protocol Flags    Type St Inode Path\n" +
 			"0000000000000000: 00000002 00000000 00010000 0001 01 100 /run/mysqld/mysqld.sock\n" +

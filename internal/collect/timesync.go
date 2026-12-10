@@ -90,7 +90,7 @@ func collectTimeSync(ctx context.Context, env *Env) *Fact {
 	// Logs: the daemons' own complaints, and symptoms in applications.
 	logs := appLogs(env)
 	logs = dedupe(append(logs, logsIn(env, "/var/log/chrony", regexp.MustCompile(`\.log$`))...))
-	clk := scanLogs(env, logs, clockLogRe, 256<<10)
+	clk := scanRecentLogs(env, logs, clockLogRe, 256<<10)
 	if systemdRunning(env) {
 		for _, u := range timeUnits {
 			jr, err := env.Runner.Run(ctx, "journalctl", "-u", u, "-b", "--no-pager", "-o", "short-iso", "-n", "200")
@@ -98,8 +98,9 @@ func collectTimeSync(ctx context.Context, env *Env) *Fact {
 				continue
 			}
 			var hits []string
+			since := env.Now().Add(-logRecent)
 			for _, l := range strings.Split(jr.Stdout, "\n") {
-				if clockLogRe.MatchString(l) {
+				if clockLogRe.MatchString(l) && !tooOld(l, since) {
 					hits = append(hits, strings.TrimSpace(l))
 				}
 			}
@@ -110,7 +111,14 @@ func collectTimeSync(ctx context.Context, env *Env) *Fact {
 			}
 		}
 	}
-	if !haveOffset {
+	// The daemon's complaints are history once it says the clock is
+	// synchronised now (e.g. the routine "System clock wrong by" step when a
+	// VM boots): keep them as evidence, do not report them.
+	if fields["synced"] == "yes" {
+		fields["past_clock_log_hits"] = clk.count
+		clk.count, clk.last = 0, ""
+	}
+	if !haveOffset && clk.count > 0 {
 		for _, e := range clk.evidence {
 			for _, l := range strings.Split(e.Excerpt, "\n") {
 				if m := clockWrongByRe.FindStringSubmatch(l); m != nil {
@@ -123,7 +131,7 @@ func collectTimeSync(ctx context.Context, env *Env) *Fact {
 			}
 		}
 	}
-	sym := scanLogs(env, logs, clockSymptomRe, 256<<10)
+	sym := scanRecentLogs(env, logs, clockSymptomRe, 256<<10)
 	fields["clock_log_hits"], fields["last_clock_log"] = clk.count, clk.last
 	fields["symptom_hits"], fields["last_symptom"] = sym.count, sym.last
 	ev = append(ev, clk.evidence...)

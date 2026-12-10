@@ -156,7 +156,7 @@ func collectMySQL(_ context.Context, env *Env) *Fact {
 			logs = dedupe(append(logs, s.logs...))
 		}
 	}
-	scan := scanLogs(env, logs, tooManyConnRe, 256<<10)
+	scan := scanRecentLogs(env, logs, tooManyConnRe, 256<<10)
 	fields["too_many_hits"] = scan.count
 	fields["last_hit"] = scan.last
 	ev = append(ev, scan.evidence...)

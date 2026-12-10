@@ -7,7 +7,7 @@ import (
 )
 
 func TestPHPFPMPool(t *testing.T) {
-	now := time.Now()
+	now := testNow()
 	ts := func(d time.Duration) string { return now.Add(-d).Format("02-Jan-2006 15:04:05") }
 	env := testEnv(t, map[string]string{
 		"/etc/php/8.2/fpm/pool.d/www.conf":  "[www]\nuser = www-data\npm = dynamic\npm.max_children = 2 ; low\nlisten = /run/php/php8.2-fpm.sock\nslowlog = /var/log/php-fpm/$pool-slow.log\n",
