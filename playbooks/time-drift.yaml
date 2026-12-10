@@ -1,0 +1,31 @@
+id: time-drift
+title: System clock wrong or not synchronised
+severity: warning
+fact: time_sync
+# An offset of a second or more, a time daemon that runs but is not
+# synchronised, the daemon's own complaints, or symptoms only a wrong clock
+# explains (a certificate "not yet valid", a remote API rejecting our time).
+any:
+  - offset_abs_s >= 1
+  - unsynced == true
+  - clock_log_hits > 0
+  - symptom_hits > 0
+critical_if:
+  - offset_abs_s >= 60
+finding: >-
+  {{if .offset_text}}The system clock is {{.offset_text}} ({{.offset_source}}){{else if .unsynced}}{{.daemon}} is running but the clock is not
+  synchronised{{else}}The clock looks wrong{{end}}
+  {{- if .clock_log_hits}}; time daemon log: {{.last_clock_log}}{{end}}
+  {{- if .symptom_hits}}; {{.symptom_hits}} clock-related error(s) in application logs, last: {{.last_symptom}}{{end}}
+root_cause: >-
+  {{if .daemon}}{{.daemon}} is not keeping the clock in sync{{if .unsynced}} (not synchronised){{end}}: its NTP servers are
+  unreachable (UDP 123 blocked, DNS broken, wrong server names), or the offset is larger than it is allowed
+  to step (chrony makestep, ntpd panic threshold), so it only slews very slowly or gives up.
+  {{- else}}No time synchronisation daemon is running (chronyd, systemd-timesyncd or ntpd), so the clock
+  drifts freely, or it was set by hand / restored from a snapshot with the wrong time.{{end}}
+  {{- if .symptom_hits}} TLS and signed requests depend on the clock: a certificate is "not yet valid" when the
+  clock is behind, and APIs reject requests whose timestamps are skewed.{{end}}
+next_steps:
+  - "Check the state: timedatectl; chronyc tracking && chronyc sources -v (or timedatectl timesync-status, or ntpq -p)"
+  - "Make sure NTP can reach its servers (outbound UDP 123, DNS), then step the clock once: sudo chronyc makestep (or restart systemd-timesyncd / ntpd -gq)"
+  - "Enable a time daemon at boot if there is none: sudo systemctl enable --now chronyd (or systemd-timesyncd), and allow it to step large offsets at startup (makestep 1 3)"

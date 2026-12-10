@@ -160,6 +160,12 @@ func Default() []Collector {
 		{"php_fpm", collectPHPFPM},
 		{"mail_queue", collectMailQueue},
 		{"dns", collectDNS},
+		{"zombies", collectZombies},
+		{"pkg_locks", collectPkgLocks},
+		{"time_sync", collectTimeSync},
+		{"fail2ban", collectFail2ban},
+		{"cron", collectCron},
+		{"webroot", collectWebroot},
 	}
 }
 

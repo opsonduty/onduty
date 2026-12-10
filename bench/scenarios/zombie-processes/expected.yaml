@@ -1,0 +1,4 @@
+# 12 zombies whose parent (queue-worker) never reaps them.
+finding: zombie-processes
+keywords: ["queue-worker"]
+exact: true

@@ -1,0 +1,4 @@
+# The sales-report cron job fails every night; the errors only reach its log file.
+finding: cron-silent-failure
+keywords: ["sales-report"]
+exact: true

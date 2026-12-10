@@ -1,0 +1,4 @@
+# fail2ban banned 198.51.100.23, which logs in as deploy every day (the bot's ban is fine).
+finding: fail2ban-banning-admin
+keywords: ["198.51.100.23"]
+exact: true

@@ -1,0 +1,4 @@
+# chronyd is running but not synchronised (its only server does not answer).
+finding: time-drift
+keywords: ["not synchronised", "chronyd"]
+exact: true

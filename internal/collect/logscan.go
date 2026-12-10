@@ -50,7 +50,7 @@ func appLogs(env *Env) []string {
 const maxAppLogs = 200
 
 // skipLogDirs hold binary or bookkeeping logs, never application errors.
-var skipLogDirs = map[string]bool{"journal": true, "installer": true, "apt": true, "dist-upgrade": true, "unattended-upgrades": true, "private": true}
+var skipLogDirs = map[string]bool{"journal": true, "installer": true, "private": true}
 
 func dedupe(s []string) []string {
 	seen := map[string]bool{}

@@ -31,10 +31,15 @@ root cause and nothing else (`exact: true`: an extra finding is a failure).
 
 | scenario | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
 |---|---|---|---|---|
+| blind-burned-mysql-too-many-connections | ✅ | ✅ | ✅ | ✅ |
+| blind-burned-php-fpm-exhausted | ✅ | ✅ | ✅ | ✅ |
+| blind-burned-port-conflict | ✅ | ✅ | ✅ | ✅ |
+| cron-silent-failure | ✅ | ✅ | ✅ | ✅ |
 | disk-filling | ✅ | ✅ | ✅ | ✅ |
 | disk-full-cert-expiring | ✅ | ✅ | ✅ | ✅ |
 | disk-full | ✅ | ✅ | ✅ | ✅ |
 | dns-resolver-broken | ✅ | ✅ | ✅ | ✅ |
+| fail2ban-banning-admin | ✅ | ✅ | ✅ | ✅ |
 | healthy | ✅ | ✅ | ✅ | ✅ |
 | mail-queue-stuck | ✅ | ✅ | ✅ | ✅ |
 | mysql-too-many-connections | ✅ | ✅ | ✅ | ✅ |
@@ -42,12 +47,16 @@ root cause and nothing else (`exact: true`: an extra finding is a failure).
 | oom-kill | ✅ | ✅ | ✅ | ✅ |
 | oom-took-nginx | ✅ | ✅ | ✅ | ✅ |
 | php-fpm-pool-exhausted | ✅ | ✅ | ✅ | ✅ |
+| pkg-manager-lock-stuck | ✅ | ✅ | ✅ | ✅ |
 | port-conflict | ✅ | ✅ | ✅ | ✅ |
 | runaway-cpu | ✅ | ✅ | ✅ | ✅ |
 | ssl-expiring | ✅ | ✅ | ✅ | ✅ |
-| **score** | **14/14** | **14/14** | **14/14** | **14/14** |
+| time-drift | ✅ | ✅ | ✅ | ✅ |
+| webroot-permissions | ✅ | ✅ | ✅ | ✅ |
+| zombie-processes | ✅ | ✅ | ✅ | ✅ |
+| **score** | **23/23** | **23/23** | **23/23** | **23/23** |
 
-**As `nobody`** (`AS_USER=nobody bench/matrix.sh`):
+**As `nobody`** (`AS_USER=nobody bench/matrix.sh`; last run on the first 14 scenarios, before the blind-burned and wave-2 ones were added):
 
 | scenario | ubuntu:24.04 | debian:12 | almalinux:9 | rockylinux:9 |
 |---|---|---|---|---|
@@ -137,16 +146,24 @@ Everything below is read-only. onduty never writes, restarts, kills or deletes
 anything; the only file it can create is the report you ask for with `-o`.
 
 - **Reads** files under `/proc`, `/sys/fs/cgroup`, `/etc`, `/var/log`,
-  PHP-FPM config under `/usr/local/etc`, and the file `/etc/resolv.conf`
-  links to under `/run` (systemd-resolved, NetworkManager, resolvconf). Secrets are never read:
+  PHP-FPM config under `/usr/local/etc`, the file `/etc/resolv.conf` links
+  to under `/run` (systemd-resolved, NetworkManager, resolvconf), the utmp
+  file (`/run/utmp`: who is logged in), user crontabs (`/var/spool/cron`)
+  and package-manager lock state (`/var/lib/dpkg/updates`, dnf/yum lock pid
+  files). Secrets are never read:
   `/etc/shadow`, `/etc/sudoers*`, SSH host keys, `/proc/*/environ`, private
   keys.
-- **Looks at metadata only** (names, sizes, times; never content) to name
-  the file filling a disk and to count mail queue files.
+- **Looks at metadata only** (names, sizes, owners, modes, times; never
+  content) to name the file filling a disk, count mail queue files, and
+  check web document root permissions, cron job commands and output files,
+  and package lock files.
 - **Runs** only these commands, with these exact arguments, without a shell:
   `systemctl list-units --type=service --state=failed ...`,
   `systemctl is-enabled <unit>`, `journalctl -k ...`, `journalctl -u <unit> ...`,
-  `dmesg -T`, `postqueue -p`, `exim -bpc` (`internal/collect/runner.go`).
+  `dmesg -T`, `postqueue -p`, `exim -bpc`, `chronyc -n tracking`,
+  `timedatectl show`, `fail2ban-client status [<jail>]`
+  (`internal/collect/runner.go`). chronyc and fail2ban-client only talk to
+  their local daemon.
 - **Sends packets off the box** in one place: one DNS query (`. NS`, nothing
   about the host) to each nameserver in `/etc/resolv.conf`, to tell a dead
   resolver from a working one. `--offline` skips it; local resolver checks
@@ -162,7 +179,15 @@ disk-full · disk-filling (fast growth below the threshold, names the growing
 file and its writer) · oom-kill · runaway-cpu · high-load · service-down
 (nginx, apache, mysql; names the process holding the port on "Address already
 in use") · ssl-expiring · systemd-failed · mysql-too-many-connections ·
-php-fpm-pool-exhausted · mail-queue-stuck (postfix, exim) · dns-resolver-broken
+php-fpm-pool-exhausted (names the slow scripts) · mail-queue-stuck (postfix,
+exim) · dns-resolver-broken · fail2ban-banning-admin (a banned IP that also
+logs in successfully) · cron-silent-failure (errors in a job's output log,
+output not updated, missing/non-executable command, scripts run-parts skips,
+MAILTO bounces, cron discarding output) · pkg-manager-lock-stuck (apt/dpkg/rpm
+/dnf lock held by a stopped or old process) · webroot-permissions (docroot not
+readable by the web server user, "Permission denied" and 403s) ·
+zombie-processes (names the parent not reaping) · time-drift (time daemon not
+synchronised, clock offset, "certificate not yet valid")
 
 ## Development
 

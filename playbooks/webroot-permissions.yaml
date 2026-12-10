@@ -1,0 +1,23 @@
+id: webroot-permissions
+title: Web server cannot read the site (permissions)
+severity: critical
+fact: webroot
+# The error log says permission denied for files of this site, or the
+# document root (or a directory above it) is not readable/searchable by
+# the user the web server runs as.
+any:
+  - perm_errors > 0
+  - readable == false
+finding: >-
+  {{.server}} cannot read {{.docroot}} as {{.web_user}}{{if .blocker}}: {{.blocker}}{{end}}
+  {{- if .perm_errors}}; {{.perm_errors}} "permission denied" error(s), last: {{.last_perm_error}}{{end}}
+  {{- if .http_403}}; {{.http_403}} of the last {{.requests}} requests got 403{{end}}
+root_cause: >-
+  The {{.server}} workers run as {{.web_user}}, and {{if .blocker}}{{.blocker}}{{else}}the files it is asked for are not
+  readable by that user{{end}}, so it answers 403 Forbidden. This usually follows a deploy, an rsync/tar
+  extract or a chmod/chown that left files owned by another user with mode 600/700 (or a home directory
+  with 750 above the site). With SELinux enforcing, a wrong file context gives the same error.
+next_steps:
+  - "Show the permissions along the path: namei -l {{.docroot}}{{if .blocker}} (fix the component named above){{end}}"
+  - "Give {{.web_user}} read access without making files writable: e.g. sudo chmod o+x on parent directories, sudo find {{.docroot}} -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +, or chgrp the tree to {{.web_user}}'s group"
+  - "If permissions look right, check SELinux: ls -Z {{.docroot}}; sudo restorecon -Rv {{.docroot}}"

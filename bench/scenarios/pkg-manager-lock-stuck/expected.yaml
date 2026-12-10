@@ -1,0 +1,4 @@
+# The package-manager lock is held by a stopped process; updates fail with "could not get lock".
+finding: pkg-manager-lock-stuck
+keywords: ["lock"]
+exact: true

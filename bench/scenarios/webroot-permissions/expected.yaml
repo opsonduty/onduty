@@ -1,0 +1,4 @@
+# nginx answers 403: /var/www/shop is 700 deploy:deploy, the workers cannot read it.
+finding: webroot-permissions
+keywords: ["/var/www/shop"]
+exact: true

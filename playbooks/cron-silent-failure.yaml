@@ -1,0 +1,43 @@
+id: cron-silent-failure
+title: Cron job failing silently
+severity: warning
+fact: cron
+# Jobs whose failure nobody sees: errors in their output log, output not
+# updated for two runs, a missing or non-executable command, scripts
+# run-parts skips, mail with their output bouncing, or cron itself saying
+# it threw output away or could not run something.
+any:
+  - log_errors > 0
+  - stale == true
+  - command_missing == true
+  - not_executable == true
+  - skipped_script == true
+  - mail_bounces > 0
+  - cron_errors > 0
+critical_if:
+  - stale == true
+finding: >-
+  {{if eq .kind "daemon"}}cron reported {{.cron_errors}} problem(s) running jobs, last: {{.last_error}}
+  {{- else if eq .kind "run-parts"}}{{.job}} is never run: {{.skip_reason}}
+  {{- else}}Cron job "{{.job}}" ({{.user}}, {{.source}})
+  {{- if .command_missing}}: its command {{.command}} does not exist{{end}}
+  {{- if .not_executable}}: its command {{.command}} is not executable{{end}}
+  {{- if .log_errors}}: its output log {{.output}} shows errors, last: {{.last_error}}{{end}}
+  {{- if .stale}}: its output {{.output}} was last written {{.output_age}} ago{{end}}
+  {{- if .mail_bounces}}: mail with its output to {{.mailto}} bounced {{.mail_bounces}} time(s){{end}}{{end}}
+root_cause: >-
+  {{if eq .kind "daemon"}}cron could not deliver or record job results (no MTA to mail the output, mail
+  failing, or a crontab it refuses), so failing jobs leave no trace anyone reads.
+  {{- else if eq .kind "run-parts"}}run-parts only runs executable files with plain names and skips the rest
+  without logging anything, so this job has never run.
+  {{- else if or .command_missing .not_executable}}The job cannot start at all; cron only logs that it ran it,
+  and the error goes to mail that nobody reads.
+  {{- else if .stale}}The job stopped producing its output{{if .log_errors}} and its last run logged errors{{end}}: it
+  fails before writing it, or no longer runs (crontab or schedule changed, cron not running for that user).
+  {{- else}}The job runs but fails, and its output only goes to a log file{{if .mail_bounces}} and to mail that bounces{{end}}:
+  nobody is alerted.{{end}} Backups, renewals and cleanups that fail this way are usually found only when
+  they are needed.
+next_steps:
+  - "{{if .output}}Read the last run's output: sudo tail -50 {{.output}}{{else}}Read what cron logged: grep CRON /var/log/syslog (or /var/log/cron, or journalctl -u cron){{end}}"
+  - "Run the job by hand as {{if .user}}{{.user}}{{else}}its user{{end}} with cron's environment (minimal PATH, no TTY): sudo -u {{if .user}}{{.user}}{{else}}USER{{end}} env -i PATH=/usr/bin:/bin sh -c '<command>' and fix what fails"
+  - "Make failures visible: set MAILTO to a mailbox someone reads (with a working MTA), or wrap the job with a check that alerts on non-zero exit"

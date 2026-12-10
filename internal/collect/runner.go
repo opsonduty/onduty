@@ -38,6 +38,8 @@ var placeholders = map[string]*regexp.Regexp{
 	"{unit}": regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@._:-]{0,127}$`),
 	// line counts for journalctl -n.
 	"{n}": regexp.MustCompile(`^[1-9][0-9]{0,3}$`),
+	// fail2ban jail names.
+	"{jail}": regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`),
 }
 
 // allowList is the complete set of commands onduty may run. Every entry is
@@ -56,6 +58,12 @@ var allowList = []struct {
 	{"postqueue", []string{"-p"}},
 	{"exim", []string{"-bpc"}},
 	{"exim4", []string{"-bpc"}},
+	// Clock state from the local time daemon / systemd (no network traffic).
+	{"chronyc", []string{"-n", "tracking"}},
+	{"timedatectl", []string{"show"}},
+	// fail2ban's ban lists, from the local server socket.
+	{"fail2ban-client", []string{"status"}},
+	{"fail2ban-client", []string{"status", "{jail}"}},
 }
 
 // Check reports whether name+args is on the allow-list.

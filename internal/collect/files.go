@@ -16,7 +16,14 @@ var ErrPathNotAllowed = errors.New("path not on the read-only allow-list")
 // Paths collectors may read.
 var readPrefixes = []string{"/proc", "/sys/fs/cgroup", "/etc", "/var/log", "/usr/lib/os-release", "/usr/local/etc/php-fpm.d", "/usr/local/etc/php-fpm.conf",
 	// where /etc/resolv.conf points with systemd-resolved, NetworkManager, resolvconf
-	"/run/systemd/resolve", "/run/NetworkManager/resolv.conf", "/run/NetworkManager/no-stub-resolv.conf", "/run/resolvconf/resolv.conf"}
+	"/run/systemd/resolve", "/run/NetworkManager/resolv.conf", "/run/NetworkManager/no-stub-resolv.conf", "/run/resolvconf/resolv.conf",
+	// who is logged in (binary utmp records: user, tty, remote host)
+	"/run/utmp", "/var/run/utmp",
+	// crontabs of users (root-only directory)
+	"/var/spool/cron",
+	// package-manager state: an interrupted dpkg, dnf/yum lock pid files
+	"/var/lib/dpkg/updates", "/var/lib/dnf/rpmdb_lock.pid", "/var/cache/dnf/metadata_lock.pid", "/var/cache/dnf/download_lock.pid", "/run/yum.pid", "/var/run/yum.pid",
+}
 
 // Extra paths collectors may stat (existence checks only, never read).
 var statPrefixes = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/libexec"}
@@ -127,22 +134,7 @@ func (r *FileReader) ReadFile(p string) ([]byte, error) {
 
 // Tail reads the last n bytes of p (dropping a partial first line).
 func (r *FileReader) Tail(p string, n int64) ([]byte, error) {
-	f, err := r.open(p)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	off := st.Size() - n
-	if off > 0 {
-		if _, err := f.Seek(off, io.SeekStart); err != nil {
-			return nil, err
-		}
-	}
-	b, err := io.ReadAll(io.LimitReader(f, n))
+	b, off, err := r.tail(p, n)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +144,33 @@ func (r *FileReader) Tail(p string, n int64) ([]byte, error) {
 		}
 	}
 	return b, nil
+}
+
+// TailRaw reads the last n bytes of p as they are (binary files such as
+// wtmp: n should be a multiple of the record size).
+func (r *FileReader) TailRaw(p string, n int64) ([]byte, error) {
+	b, _, err := r.tail(p, n)
+	return b, err
+}
+
+func (r *FileReader) tail(p string, n int64) ([]byte, int64, error) {
+	f, err := r.open(p)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	off := st.Size() - n
+	if off > 0 {
+		if _, err := f.Seek(off, io.SeekStart); err != nil {
+			return nil, 0, err
+		}
+	}
+	b, err := io.ReadAll(io.LimitReader(f, n))
+	return b, off, err
 }
 
 // ReadDir lists a directory under the read allow-list.

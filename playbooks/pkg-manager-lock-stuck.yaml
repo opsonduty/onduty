@@ -1,0 +1,30 @@
+id: pkg-manager-lock-stuck
+title: Package manager lock held by a stuck process
+severity: warning
+fact: pkg_locks
+# A package-manager lock is held right now and either the holder is old or
+# stopped, or other runs already complained that they could not get it.
+when:
+  - holder_pid > 0
+any:
+  - holder_age_s >= 1800
+  - holder_stopped == true
+  - log_hits > 0
+  - waiters > 0
+critical_if:
+  - holder_age_s >= 86400
+order_by: -holder_age_s
+finding: >-
+  {{.lock}} is held by {{.holder}} (state {{.holder_state}}, running for {{.holder_age}}){{if .log_hits}}; {{.log_hits}}
+  "could not get lock" message(s), last: {{.last_hit}}{{end}}{{if .waiters}}; {{.waiters}} process(es) waiting for it{{end}}
+root_cause: >-
+  {{if .holder_stopped}}The process holding the {{.tool}} lock ({{.holder_pid}}) is stopped (state T), so it will never finish or
+  release it.{{else}}A process started {{.holder_age}} ago still holds the {{.tool}} lock: it is hung (waiting on a
+  prompt, a dead mirror or network, or a maintainer script that never returns) or was left behind in a
+  forgotten terminal/screen session.{{end}} Until it exits, every apt/dpkg/dnf/yum run fails with "Could not
+  get lock", so security updates and unattended-upgrades silently stop.
+  {{- if .dpkg_interrupted}} dpkg was also interrupted mid-way: packages may be half-configured.{{end}}
+next_steps:
+  - "See what it is doing: ps -o pid,stat,etime,cmd -p {{.holder_pid}}; sudo cat /proc/{{.holder_pid}}/wchan; sudo ls -l /proc/{{.holder_pid}}/fd (a hung download or a waiting debconf prompt?)"
+  - "If it is really stuck, stop it gracefully (sudo kill {{.holder_pid}}; kill -9 only as a last resort). Never just delete the lock file"
+  - "{{if eq .tool \"rpm\" \"dnf\" \"yum\"}}Then check the rpm database: sudo rpm -qa >/dev/null && sudo dnf check{{else}}Then repair: sudo dpkg --configure -a && sudo apt-get -f install{{end}}"

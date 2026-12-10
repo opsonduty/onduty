@@ -1,0 +1,22 @@
+id: fail2ban-banning-admin
+title: fail2ban banned an IP that logs in successfully
+severity: critical
+fact: fail2ban
+# A banned IP that also has a successful SSH login (auth log, wtmp) or an
+# open session: an administrator locked out, or an account in other hands.
+when:
+  - jail != ""
+finding: >-
+  fail2ban jail {{.jail}} has banned {{.ip}}{{if .banned_at}} (since {{.banned_at}}){{end}}, an address that
+  {{if .logged_in_now}}is logged in right now{{if .user}} as {{.user}}{{end}}{{else}}logged in successfully{{if .user}} as {{.user}}{{end}}{{end}}
+  {{- if .failures}} after {{.failures}} failed attempt(s){{end}}
+root_cause: >-
+  {{.ip}} has a successful SSH login{{if .user}} ({{.user}}{{if .method}}, {{.method}}{{end}}){{end}} but tripped the {{.jail}}
+  jail's maxretry, usually through a few failed attempts from the same address (a wrong key offered
+  first, a typo'd password, a script or IDE retrying, or several people behind one office NAT). It is
+  not in ignoreip, so fail2ban now drops every connection from it: the admin is locked out. If that
+  login was not yours, treat it as a compromised account instead.
+next_steps:
+  - "Confirm: sudo fail2ban-client status {{.jail}}; grep {{.ip}} /var/log/fail2ban.log"
+  - "Unban it: sudo fail2ban-client set {{.jail}} unbanip {{.ip}}"
+  - "Add trusted admin addresses to ignoreip in /etc/fail2ban/jail.local ([DEFAULT] ignoreip = 127.0.0.1/8 ::1 <your IPs>), then sudo fail2ban-client reload; use keys and a fixed key order (IdentitiesOnly) so a client stops offering wrong keys"

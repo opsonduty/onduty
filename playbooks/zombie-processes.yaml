@@ -1,0 +1,27 @@
+id: zombie-processes
+title: Zombie processes piling up (parent not reaping)
+severity: warning
+fact: zombies
+# A zombie only holds a PID until its parent calls wait(). A handful come and
+# go; five or more under one parent means that parent does not reap them.
+when:
+  - zombies >= 5
+critical_if:
+  - pid_pct >= 25
+order_by: -zombies
+finding: >-
+  {{.zombies}} zombie (defunct) processes{{if .zombie_names}} ({{.zombie_names}}){{end}} wait for their parent
+  {{.parent}} to reap them{{if gt .total_zombies .zombies}}; {{.total_zombies}} zombies on the box in total{{end}}
+root_cause: >-
+  {{if .parent_stopped}}The parent {{.parent}} is stopped (state T, e.g. by SIGSTOP or a debugger), so it
+  cannot call wait() on its exited children.
+  {{- else if not .pid1_reaps_orphans}}The parent is PID 1, {{.parent_comm}}, which is not an init system and never
+  reaps orphaned children (typical of a container started without --init).
+  {{- else}}The parent {{.parent}} starts child processes but never calls wait()/waitpid() on them
+  (or ignores SIGCHLD handling): every exited child stays as a zombie.{{end}} Zombies use no memory or CPU,
+  but each holds a PID ({{.total_zombies}} of pid_max {{.pid_max}} now); when PIDs run out nothing new
+  can start ("fork: Resource temporarily unavailable").
+next_steps:
+  - "See them and their parent: ps -eo pid,ppid,stat,etime,cmd | awk '$3 ~ /Z/ || $1 == {{.parent_pid}}'"
+  - "{{if .parent_stopped}}Resume the parent so it can reap them: sudo kill -CONT {{.parent_pid}}{{else}}Killing a zombie does nothing; restart or fix the parent ({{.parent_comm}}, pid {{.parent_pid}}): when it exits, init adopts and reaps the zombies{{end}}"
+  - "Fix the parent's code or its supervisor: reap children (waitpid / SIGCHLD handler), or run it under an init that reaps (tini, docker run --init)"
