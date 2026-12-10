@@ -23,8 +23,7 @@ func TestDNSDeadServer(t *testing.T) {
 		if s == "192.0.2.53" {
 			return errors.New("no answer (timed out after 2 tries of 2s)")
 		}
-		t.Errorf("probed %s: a loopback server with no listener needs no probe", s)
-		return nil
+		return errors.New("connection refused (nothing listens on port 53)")
 	}
 	f := collectDNS(context.Background(), env)
 	r := f.Records[0].Fields
@@ -108,6 +107,44 @@ func TestDNSOffline(t *testing.T) {
 	}
 }
 
+// TestDNSDockerEmbeddedResolver: Docker's 127.0.0.11 listens on a random
+// port behind a NAT rule, so nothing shows on :53; it answers, so DNS works.
+// With --offline it is not queried and not called dead.
+func TestDNSDockerEmbeddedResolver(t *testing.T) {
+	files := map[string]string{
+		"/etc/resolv.conf": "nameserver 127.0.0.11\noptions ndots:0\n",
+		"/proc/net/udp":    "  sl  local_address rem_address   st\n   0: 0B00007F:A1B2 00000000:0000 07\n", // 127.0.0.11:41394
+	}
+	env := testEnv(t, files, nil)
+	env.DNSProbe = func(_ context.Context, s string) error { return nil }
+	r := collectDNS(context.Background(), env).Records[0].Fields
+	if r["ok_count"] != 1 || r["failed_count"] != 0 || r["no_listener"] != nil {
+		t.Fatalf("record: %v", r)
+	}
+	env = testEnv(t, files, nil)
+	env.Offline = true
+	env.DNSProbe = func(context.Context, string) error { t.Error("probed with --offline"); return nil }
+	r = collectDNS(context.Background(), env).Records[0].Fields
+	if r["failed_count"] != 0 || r["skipped_count"] != 1 {
+		t.Fatalf("offline record: %v", r)
+	}
+}
+
+// TestDNSLinkLocalZoneKept: "nameserver fe80::1%eth0" must be queried with
+// its zone, or the dial fails and a working resolver looks dead.
+func TestDNSLinkLocalZoneKept(t *testing.T) {
+	env := testEnv(t, map[string]string{"/etc/resolv.conf": "nameserver fe80::1%eth0\n"}, nil)
+	var got string
+	env.DNSProbe = func(_ context.Context, s string) error { got = s; return nil }
+	r := collectDNS(context.Background(), env).Records[0].Fields
+	if got != "fe80::1%eth0" || r["ok_count"] != 1 {
+		t.Fatalf("probed %q, record %v", got, r)
+	}
+	if a := net.JoinHostPort(got, "53"); a != "[fe80::1%eth0]:53" {
+		t.Errorf("dial address %s", a)
+	}
+}
+
 // TestDNSResolvConfOutsideAllowList: a resolv.conf symlink to a target
 // onduty does not read is "not checked", never "DNS broken".
 func TestDNSResolvConfOutsideAllowList(t *testing.T) {
@@ -125,20 +162,5 @@ func TestDNSResolvConfOutsideAllowList(t *testing.T) {
 		if err := CheckPath(p, readPrefixes); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}
-	}
-}
-
-// TestDNSLinkLocalZoneKept: "nameserver fe80::1%eth0" must be queried with
-// its zone, or the dial fails and a working resolver looks dead.
-func TestDNSLinkLocalZoneKept(t *testing.T) {
-	env := testEnv(t, map[string]string{"/etc/resolv.conf": "nameserver fe80::1%eth0\n"}, nil)
-	var got string
-	env.DNSProbe = func(_ context.Context, s string) error { got = s; return nil }
-	r := collectDNS(context.Background(), env).Records[0].Fields
-	if got != "fe80::1%eth0" || r["ok_count"] != 1 {
-		t.Fatalf("probed %q, record %v", got, r)
-	}
-	if a := net.JoinHostPort(got, "53"); a != "[fe80::1%eth0]:53" {
-		t.Errorf("dial address %s", a)
 	}
 }

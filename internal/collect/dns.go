@@ -191,9 +191,29 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 	for i, s := range servers {
 		ip := net.ParseIP(stripZone(s))
 		results[i].server = s
-		if ip.IsLoopback() && !udpListening(env, ip) {
-			results[i].status, results[i].detail = "failed", "nothing listens on "+net.JoinHostPort(s, "53")+" (local resolver not running)"
-			fields["no_listener"] = s
+		noListener := ip.IsLoopback() && !udpListening(env, ip)
+		if noListener && env.Offline {
+			if ip.Equal(dockerDNS) {
+				results[i].status, results[i].detail = "skipped", "Docker's embedded DNS; not queried (--offline)"
+			} else {
+				results[i].status, results[i].detail = "failed", "nothing listens on "+net.JoinHostPort(s, "53")+" (local resolver not running)"
+				fields["no_listener"] = s
+			}
+			continue
+		}
+		if noListener {
+			// Usually nothing runs there, but a resolver behind a NAT rule
+			// (Docker's 127.0.0.11 listens on a random port) has no :53
+			// socket either: ask it before calling it dead.
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				if err := env.DNSProbe(ctx, results[i].server); err != nil {
+					results[i].status, results[i].detail = "failed", "nothing listens on "+net.JoinHostPort(results[i].server, "53")+" (local resolver not running): "+err.Error()
+				} else {
+					results[i].status, results[i].detail = "ok", "answered NOERROR"
+				}
+			}(i)
 			continue
 		}
 		if env.Offline {
@@ -216,6 +236,11 @@ func collectDNS(ctx context.Context, env *Env) *Fact {
 		}(i)
 	}
 	wg.Wait()
+	for _, r := range results {
+		if r.status == "failed" && strings.HasPrefix(r.detail, "nothing listens") {
+			fields["no_listener"] = r.server
+		}
+	}
 	if env.Offline {
 		env.vis().limit("dns: nameservers were not queried (--offline); only local resolver problems (no resolv.conf, local resolver not running) are detected")
 	}
@@ -267,6 +292,9 @@ func stripComments(s string) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// dockerDNS is Docker's embedded resolver on user-defined networks.
+var dockerDNS = net.ParseIP("127.0.0.11")
 
 // stripZone drops an IPv6 zone ("fe80::1%eth0" -> "fe80::1").
 func stripZone(s string) string { return strings.SplitN(s, "%", 2)[0] }
