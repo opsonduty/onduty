@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/rmmartins/onduty/internal/playbook"
+	"github.com/ricmmartins/onduty/internal/playbook"
 )
 
 // Format is an output format.

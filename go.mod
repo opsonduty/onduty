@@ -1,4 +1,4 @@
-module github.com/rmmartins/onduty
+module github.com/ricmmartins/onduty
 
 go 1.27.4
 

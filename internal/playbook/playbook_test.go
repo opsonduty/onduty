@@ -5,8 +5,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/rmmartins/onduty/internal/collect"
-	"github.com/rmmartins/onduty/playbooks"
+	"github.com/ricmmartins/onduty/internal/collect"
+	"github.com/ricmmartins/onduty/playbooks"
 )
 
 func TestCond(t *testing.T) {

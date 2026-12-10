@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rmmartins/onduty/internal/collect"
-	"github.com/rmmartins/onduty/internal/config"
-	"github.com/rmmartins/onduty/internal/playbook"
-	"github.com/rmmartins/onduty/internal/report"
+	"github.com/ricmmartins/onduty/internal/collect"
+	"github.com/ricmmartins/onduty/internal/config"
+	"github.com/ricmmartins/onduty/internal/playbook"
+	"github.com/ricmmartins/onduty/internal/report"
 )
 
 func sampleReport() *report.Report {

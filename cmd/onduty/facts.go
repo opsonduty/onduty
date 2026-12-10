@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/rmmartins/onduty/internal/collect"
+	"github.com/ricmmartins/onduty/internal/collect"
 )
 
 // newFactsCmd dumps raw collector output; useful when writing playbooks.
