@@ -26,7 +26,9 @@ type inetSock struct {
 	inode      uint64
 }
 
-func (s inetSock) local() string { return net.JoinHostPort(s.localIP.String(), strconv.Itoa(s.localPort)) }
+func (s inetSock) local() string {
+	return net.JoinHostPort(s.localIP.String(), strconv.Itoa(s.localPort))
+}
 
 // parseHexAddr decodes "0100007F:0050" (IPv4) or the 32-hex-digit IPv6 form.
 // The kernel prints each 32-bit word in host (little-endian) order.
