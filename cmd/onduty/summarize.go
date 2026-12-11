@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/opsonduty/onduty/internal/config"
 	"github.com/opsonduty/onduty/internal/llm"
@@ -19,9 +19,14 @@ func summarize(ctx context.Context, cfg config.Config, rep *report.Report) {
 		rep.SummaryNote = fmt.Sprintf("No LLM summary: %v.", err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	timeout := llm.Timeout(cfg.LLM.Timeout, p.Endpoint())
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	sum, note, err := llm.Summarize(ctx, p, rep, cfg.Mask)
+	if errors.Is(err, context.DeadlineExceeded) {
+		rep.SummaryNote = fmt.Sprintf("No LLM summary: %s gave no answer within %s (raise llm.timeout or ONDUTY_LLM_TIMEOUT; a local model on a CPU is slowest on its first call).", p.Name(), timeout)
+		return
+	}
 	if err != nil {
 		rep.SummaryNote = fmt.Sprintf("No LLM summary: %v.", err)
 		return

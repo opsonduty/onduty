@@ -56,7 +56,7 @@ func NewAnthropic(apiKey, model string, maxTokens int) *Anthropic {
 	}
 	return &Anthropic{
 		apiKey: apiKey, model: model, maxTokens: maxTokens,
-		BaseURL: anthropicURL, HTTP: &http.Client{Timeout: 3 * time.Minute},
+		BaseURL: anthropicURL, HTTP: &http.Client{}, /* the caller's context sets the deadline */
 		MaxRetries: 2, Sleep: sleepCtx,
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadMissingDefaultIsFine(t *testing.T) {
@@ -95,5 +96,20 @@ func TestBaseURLEnv(t *testing.T) {
 	cfg, _ = Load("")
 	if cfg.LLM.BaseURL != "http://127.0.0.1:8000/v1" {
 		t.Errorf("ONDUTY_LLM_BASE_URL: %q", cfg.LLM.BaseURL)
+	}
+}
+
+func TestTimeoutFromFileAndEnv(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.yaml")
+	if err := os.WriteFile(p, []byte("llm:\n  timeout: 5m\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(p)
+	if err != nil || cfg.LLM.Timeout != 5*time.Minute {
+		t.Fatalf("file: %v %v", cfg.LLM.Timeout, err)
+	}
+	t.Setenv("ONDUTY_LLM_TIMEOUT", "90s")
+	if cfg, _ = Load(p); cfg.LLM.Timeout != 90*time.Second {
+		t.Fatalf("env: %v", cfg.LLM.Timeout)
 	}
 }

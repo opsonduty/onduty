@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -34,7 +35,10 @@ type LLM struct {
 	BaseURL       string `yaml:"base_url"`
 	APIVersion    string `yaml:"api_version"`    // azure only; default 2024-10-21
 	FallbackModel string `yaml:"fallback_model"` // tried once after a refusal
-	APIKey        string `yaml:"-"`              // never from the file; set only by tests
+	// Timeout for the summary, retries included, e.g. 5m. Default 3m, or
+	// 10m for a local model (loopback or private address).
+	Timeout time.Duration `yaml:"timeout"`
+	APIKey  string        `yaml:"-"` // never from the file; set only by tests
 }
 
 // SetProvider switches provider. The model, base URL, API version and
@@ -117,6 +121,9 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 	}
 	if v, err := strconv.ParseBool(getenv("ONDUTY_MASK_EMAILS")); err == nil {
 		cfg.Mask.Emails = v
+	}
+	if v, err := time.ParseDuration(getenv("ONDUTY_LLM_TIMEOUT")); err == nil && v > 0 {
+		cfg.LLM.Timeout = v
 	}
 	if v := getenv("ONDUTY_LLM_BASE_URL"); v != "" {
 		cfg.LLM.BaseURL = v

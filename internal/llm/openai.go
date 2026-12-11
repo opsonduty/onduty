@@ -95,7 +95,7 @@ func NewOpenAI(p Preset, base, model, apiKey, apiVersion string, maxTokens int) 
 	}
 	o := &OpenAI{
 		name: p.Name, model: model, apiKey: apiKey, keyEnv: p.KeyEnv, azure: p.Azure, maxTokens: maxTokens,
-		HTTP: &http.Client{Timeout: 3 * time.Minute}, MaxRetries: 2, Sleep: sleepCtx,
+		HTTP: &http.Client{} /* the caller's context sets the deadline */, MaxRetries: 2, Sleep: sleepCtx,
 	}
 	switch {
 	case p.Azure && strings.HasSuffix(u.Path, "/openai/v1"):

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/opsonduty/onduty/internal/config"
 )
@@ -66,5 +67,23 @@ func TestSummaryNoteSaysLocal(t *testing.T) {
 	o.URL = "https://api.openai.com/v1/chat/completions"
 	if loc := Locality(o.Endpoint()); loc != "" {
 		t.Fatalf("cloud endpoint claimed local: %q", loc)
+	}
+}
+
+func TestTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		configured time.Duration
+		endpoint   string
+		want       time.Duration
+	}{
+		{0, "https://api.anthropic.com/v1/messages", DefaultTimeout},
+		{0, "http://localhost:11434/v1/chat/completions", DefaultLocalTimeout},
+		{0, "http://192.168.1.5:8000/v1/chat/completions", DefaultLocalTimeout},
+		{90 * time.Second, "http://localhost:11434/v1/chat/completions", 90 * time.Second},
+		{20 * time.Minute, "https://api.openai.com/v1/chat/completions", 20 * time.Minute},
+	} {
+		if got := Timeout(tc.configured, tc.endpoint); got != tc.want {
+			t.Errorf("Timeout(%s, %s) = %s, want %s", tc.configured, tc.endpoint, got, tc.want)
+		}
 	}
 }
