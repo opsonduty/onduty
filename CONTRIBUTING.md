@@ -5,6 +5,22 @@ a **playbook** that detects it plus a **bench scenario** that reproduces it.
 The benchmark drives development, so a playbook without a scenario will not
 be merged.
 
+### Known gaps
+
+Four existing checks have unit tests but no bench scenario yet. They were
+verified on a real host (see the README's "Tested, not promised"); a
+scenario for any of them is a welcome contribution:
+
+- **high-load**: the load average is host-wide, and bench containers share
+  the host's kernel, so a load scenario would also load every other
+  scenario running at the time.
+- **systemd-failed**: bench containers do not run systemd.
+- **oom-kill-container / oom-kill-container-removed**: onduty has to run on
+  the Docker host and watch another container; the bench runs it inside
+  the broken container.
+- **disk-full, inodes exhausted**: not written yet (a tmpfs with a small
+  `nr_inodes` in `docker.flags` should do it).
+
 Before you start, read the principles in the [README](README.md#how-it-works)
 and [SECURITY.md](SECURITY.md). In short: collectors are read-only, every
 claim cites evidence, and `--no-llm` must still give a useful report.

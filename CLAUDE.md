@@ -22,8 +22,10 @@ installed, and wins on **trust**.
 5. **Facts first, LLM second.** Deterministic playbooks find evidence; the LLM
    explains, ranks and connects it. Every claim in a report cites the evidence
    (command + output excerpt). No evidence, no claim.
-6. **Works offline-ish.** LLM provider is pluggable: Anthropic (default),
-   any OpenAI-compatible API, and Ollama for fully local use.
+6. **Works offline-ish.** The LLM is optional and the provider is pluggable.
+   Supported today: Anthropic (default). Planned, not supported yet: any
+   OpenAI-compatible API, and Ollama for fully local use. `--offline` sends
+   nothing off the box.
 
 ## Stack
 

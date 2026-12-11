@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | 
 sudo onduty diagnose
 ```
 
-No root for the install? `curl -fsSL .../install.sh | sh` puts it in `~/.local/bin`; then run `sudo ~/.local/bin/onduty diagnose`.
+No root for the install? `curl -fsSL .../install.sh | sh` puts it in `~/.local/bin`; then run `sudo ~/.local/bin/onduty diagnose`. `onduty version` prints the installed version.
 
 ## Why
 
@@ -238,9 +238,11 @@ Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
 
 ## Tested, not promised
 
-29 scenarios, each a container that breaks itself the way production servers do, run on Ubuntu 24.04, Debian 12, AlmaLinux 9 and Rocky 9. Every playbook has unit tests; all but four checks (high load, failed systemd units, OOM kills inside other containers, inodes exhausted) also have a scenario. Six scenarios are **healthy servers full of everyday noise** (old errors in logs, bot traffic, Docker DNS, weekly cron jobs, write bursts) that must report nothing.
+29 scenarios, each a container that breaks itself the way production servers do, run on Ubuntu 24.04, Debian 12, AlmaLinux 9 and Rocky 9. Every playbook has unit tests, and a new playbook needs a scenario ([CONTRIBUTING.md](CONTRIBUTING.md)). Four existing checks have none yet and are listed there as known gaps: high load, failed systemd units, OOM kills inside other containers, inodes exhausted. Six scenarios are **healthy servers full of everyday noise** (old errors in logs, bot traffic, Docker DNS, weekly cron jobs, write bursts) that must report nothing.
 
 A separate **blind set**, written apart and never used for tuning, keeps the score honest. Its misses are listed below, not hidden.
+
+The checks were also run on a real Ubuntu 24.04 VM (systemd, Docker host), not a container, before v0.1.1: a unit whose `ExecStart=/bin/false` failed, load from six `yes` processes on two CPUs, a tmpfs out of inodes, a tmpfs filling at about 1 MB/s, and nginx under systemd serving a self-signed certificate valid for 3 days were each reported, with the failed unit, the busiest command, the directory full of files, the file and its writer, and the certificate named. `--offline` was checked with tcpdump on every interface: 0 packets from onduty. Masking was checked by pointing `ANTHROPIC_BASE_URL` at a local fake API and running a process whose command line held a password and a token: neither appeared in the request onduty sent.
 
 Each scenario in `bench/scenarios/` is a container that breaks itself (or, for
 `healthy`, doesn't); onduty runs inside it with `--no-llm` and must name every
@@ -371,6 +373,15 @@ and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
 - Linux on amd64 or arm64. The binary is static: no runtime dependencies.
 - Tested on Ubuntu 24.04, Debian 12, AlmaLinux 9 and Rocky 9. AlmaLinux and Rocky are rebuilds of RHEL, so RHEL 9, Oracle Linux, CentOS Stream and CloudLinux should behave the same.
 - Root is recommended for full visibility. Without it, onduty still runs and lists what it couldn't read.
+
+## Uninstall
+
+```sh
+sudo rm /usr/local/bin/onduty     # installed with curl ... | sudo sh
+rm ~/.local/bin/onduty            # installed as a normal user
+```
+
+onduty leaves nothing else behind: no service, no cache, no state. The only other files are the ones you created yourself: `~/.config/onduty/config.yaml` if you wrote one, and reports saved with `-o`.
 
 ## Roadmap
 
