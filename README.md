@@ -1,33 +1,246 @@
-# onduty
+<p align="center">
+  <img src="demo/onduty.gif" alt="onduty diagnosing a server where nginx will not start: it names the typo in the config file and cites the error log" width="800">
+</p>
 
-[![ci](https://github.com/opsonduty/onduty/actions/workflows/ci.yml/badge.svg)](https://github.com/opsonduty/onduty/actions/workflows/ci.yml)
-[![release](https://img.shields.io/github/v/release/opsonduty/onduty)](https://github.com/opsonduty/onduty/releases)
-[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+<h1 align="center">onduty</h1>
 
-**A senior sysadmin on call for every Linux box.**
+<p align="center"><b>A senior sysadmin on call for every Linux box.</b></p>
 
-![onduty diagnosing a server where nginx will not start: it names the typo in the config file and cites the error log](demo/onduty.gif)
+<p align="center">
+  <a href="https://github.com/opsonduty/onduty/actions/workflows/ci.yml"><img src="https://github.com/opsonduty/onduty/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+  <a href="https://github.com/opsonduty/onduty/releases"><img src="https://img.shields.io/github/v/release/opsonduty/onduty" alt="release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="license"></a>
+  <a href="https://opsonduty.github.io"><img src="https://img.shields.io/badge/site-opsonduty.github.io-F5A524" alt="site"></a>
+</p>
 
-onduty diagnoses a plain Linux server (VPS, cloud VM, bare metal, cPanel/Plesk
-host) with nothing installed: one static binary, no agents, no database, no
-observability stack. It collects facts read-only, runs deterministic playbooks,
-and reports what is wrong with evidence for every claim. An LLM can optionally
-explain and connect the findings; it never sees unmasked secrets.
+Your server is acting up. Run one command and get **what's wrong**, **the evidence behind it**, and **what to do next**.
 
+onduty diagnoses plain Linux servers: a VPS, a cloud VM on AWS, Azure or GCP, bare metal, a cPanel host. No Kubernetes, no Prometheus, no agents. One static binary that reads what's already on the box and tells you what a senior sysadmin would.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | sudo env ONDUTY_INSTALL_DIR=/usr/local/bin sh
+sudo onduty diagnose
 ```
-$ onduty diagnose --no-llm
-onduty  web1
-Debian GNU/Linux 12 · kernel 6.1.0 · up 3d4h · 2 CPUs
 
-1 problem found: 1 critical, 0 warning, 0 info.
+The installer downloads the static binary for your CPU (amd64 or arm64), checks its SHA-256 against the release's `checksums.txt` and installs it. Without root it installs to `~/.local/bin` (`curl ... | sh`); then run `sudo ~/.local/bin/onduty diagnose`, since sudo does not search that directory. Pin a version with `ONDUTY_VERSION=v0.1.0`, or build from source with `make build`.
 
+## Why
+
+Most 3am pages are the same dozen problems: a disk filling up, the OOM killer taking nginx down, a typo in a config file, a certificate that quietly stopped renewing, PHP-FPM out of workers, fail2ban banning the admin. The first 20 minutes are always the same commands and the same logs.
+
+The AI SRE tools out there assume Kubernetes, an observability stack and a team. Most servers have none of that. onduty is built for those servers.
+
+## What you get
+
+Every report answers three questions:
+
+| | |
+|---|---|
+| **What's wrong** | Each problem ranked CRITICAL, WARNING or INFO, with a plain title like "Service installed but not running" or "Filesystem filling up fast". |
+| **Why** | Every finding cites the exact command or log line it came from, tagged `[E1]`, `[E2]`. No evidence, no claim. |
+| **What next** | Concrete commands to confirm and fix it. onduty suggests them; it never runs them. |
+
+## Examples
+
+Real output from the test scenarios, shortened.
+
+<details open>
+<summary><b>A typo took the site down</b></summary>
+
+```text
 1. CRITICAL Service installed but not running
    nginx is installed (/usr/sbin/nginx) but not running. Last error:
    [emerg] unknown directive "locaton" in /etc/nginx/conf.d/shop.conf:4
-   ...
+
+   Next steps (suggestions; nothing was run)
+   1) Validate the config: sudo nginx -t
+   2) Check how it is started on this box
+   3) Fix the cause, then start it
+
+   Evidence
+   [E1] /proc/*/comm: no process named nginx is running
+   [E2] /var/log/nginx/error.log: [emerg] unknown directive "locaton" ...
 ```
 
-## Benchmark
+On systemd hosts, the loudest journal line is the generic "Failed to start nginx.service". onduty shows nginx's own error instead.
+</details>
+
+<details>
+<summary><b>Only 6% full, and in trouble anyway</b></summary>
+
+```text
+1. WARNING  Filesystem filling up fast
+   /data is 6% full and growing 819K/s: at this rate its 971M free
+   will be gone in about 20m13s. Largest file being written:
+   /data/logs/worker-debug.log (13M, open in worker (pid 13))
+
+   Next steps (suggestions; nothing was run)
+   1) Confirm it is still growing
+   2) See who writes it: sudo lsof +D /data
+   3) Stop the cause first. Truncate a log that is held open with : > file, not rm
+```
+
+Disk usage is sampled three times over 5 seconds and must grow in every interval, so a one-off write burst (an `apt upgrade`, a backup) doesn't trigger it.
+</details>
+
+<details>
+<summary><b>The OOM killer took nginx down</b></summary>
+
+```text
+1. CRITICAL Process killed by the OOM killer
+   The OOM killer (out of memory) fired 4 time(s) in cgroup /, memory limit 64M
+2. CRITICAL Service installed but not running
+   nginx is installed (/usr/sbin/nginx) but not running. Last error:
+   [alert] 15#15: worker process 17 exited on signal 9
+```
+
+The playbooks report both facts. With an [AI summary](#ai-summary-optional), the LLM is asked to connect them into a cause chain (memory limit, OOM killer, nginx down), citing the evidence for each link and marking any link the evidence does not prove.
+</details>
+
+<details>
+<summary><b>fail2ban banned the admin</b></summary>
+
+```text
+1. CRITICAL fail2ban banned an IP that logs in successfully
+   fail2ban jail sshd has banned 198.51.100.23 (since 2026-12-10 20:20:24),
+   an address that logged in successfully as deploy after 3 failed attempt(s)
+
+   Next steps (suggestions; nothing was run)
+   1) Confirm: sudo fail2ban-client status sshd
+   2) Unban it: sudo fail2ban-client set sshd unbanip 198.51.100.23
+   3) Add trusted admin addresses to ignoreip
+```
+</details>
+
+More examples on the [website](https://opsonduty.github.io/#examples).
+
+## When to use it
+
+| Moment | Command |
+|---|---|
+| Paged at 3am | `sudo onduty diagnose` |
+| Inherited an undocumented server | `sudo onduty diagnose -f markdown -o health.md` |
+| After a deploy, upgrade or reboot | `sudo onduty diagnose --no-llm` |
+| Nightly health check from root's crontab | `/usr/local/bin/onduty diagnose --no-llm -f json -o /var/log/onduty.json` |
+| Attaching a report to a support ticket | `sudo onduty diagnose -f markdown` |
+| Nothing may leave the machine | `sudo onduty diagnose --offline` |
+
+## What it checks
+
+| Area | Problems |
+|---|---|
+| Disk and storage | disk full, disk filling fast (with the file and process writing it), inodes exhausted |
+| Memory and CPU | OOM kills on the host or inside a container, runaway CPU, high load, zombie processes |
+| Services and web | service down with the config line that broke it, failed systemd units, port held by another process, PHP-FPM pool exhausted, MySQL out of connections, web root permissions causing 403s |
+| Security and access | fail2ban banning the admin, TLS certificates expiring or expired |
+| Network and time | DNS resolver broken, clock drift, mail queue stuck (Postfix, Exim) |
+| Jobs and packages | cron jobs failing silently, package manager lock held by a stuck process |
+
+Playbooks are plain YAML. See [CONTRIBUTING.md](CONTRIBUTING.md) to add one.
+
+## How it works
+
+```text
+  broken server
+       |
+       v
+  +-----------+   read-only: /proc, /sys, journald, logs,
+  |  collect  |   allow-listed commands (systemctl, journalctl ...)
+  +-----+-----+
+        v
+  +-----------+   deterministic checks, every finding
+  | playbooks |   keeps its evidence [E1], [E2]
+  +-----+-----+
+        v
+  +-----------+   passwords, tokens, keys, URL credentials
+  |   mask    |   and the hostname never leave the box
+  +-----+-----+
+        v
+  +-----------+   optional: verdict, cause chain,
+  |  explain  |   up to three next steps
+  +-----------+
+```
+
+**It does:** read files and run allow-listed, read-only commands; tell you what it couldn't see when not run as root; send one DNS query per configured resolver (unless `--offline`); call an LLM only with your own key and only with masked data.
+
+**It never does:** write, restart, kill or delete anything; install agents or leave a daemon running; send telemetry; send secrets to an AI provider; call a server healthy when it simply couldn't look.
+
+### What onduty touches
+
+Everything below is read-only. onduty never writes, restarts, kills or deletes
+anything; the only file it can create is the report you ask for with `-o`.
+
+- **Reads** files under `/proc`, `/sys/fs/cgroup`, `/etc`, `/var/log`,
+  PHP-FPM config under `/usr/local/etc`, the file `/etc/resolv.conf` links
+  to under `/run` (systemd-resolved, NetworkManager, resolvconf), the utmp
+  file (`/run/utmp`: who is logged in), user crontabs (`/var/spool/cron`)
+  and package-manager lock state (`/var/lib/dpkg/updates`, dnf/yum lock pid
+  files). Secrets are never read:
+  `/etc/shadow`, `/etc/sudoers*`, SSH host keys, `/proc/*/environ`, private
+  keys.
+- **Looks at metadata only** (names, sizes, owners, modes, times; never
+  content) to name the file filling a disk, count mail queue files, and
+  check web document root permissions, cron job commands and output files,
+  and package lock files.
+- **Runs** only these commands, with these exact arguments, without a shell:
+  `systemctl list-units --type=service --state=failed ...`,
+  `systemctl is-enabled <unit>`, `journalctl -k ...`, `journalctl -u <unit> ...`,
+  `dmesg -T`, `postqueue -p`, `exim -bpc`, `chronyc -n tracking`,
+  `timedatectl show`, `fail2ban-client status [<jail>]`,
+  `docker ps -a --no-trunc --format ...`
+  (`internal/collect/runner.go`). chronyc, fail2ban-client and docker only
+  talk to their local daemon; docker ps runs only to name a container whose
+  processes the OOM killer killed.
+- **Sends packets off the box** in one place: one DNS query (`. NS`, nothing
+  about the host) to each nameserver in `/etc/resolv.conf`, to tell a dead
+  resolver from a working one. `--offline` skips it; local resolver checks
+  (missing `resolv.conf`, local resolver not running) still run, and the
+  report lists what was not checked under "Limited visibility".
+- **The LLM call** (only with an API key, and without `--no-llm` or
+  `--offline`) sends the masked report to the configured provider. For
+  nothing at all to leave the box, use `--offline`: it implies `--no-llm`
+  and prints a note saying so.
+
+## AI summary (optional)
+
+The playbook report is complete on its own. With an API key, onduty also asks an LLM to connect the findings and explain them in plain words.
+
+```sh
+export ANTHROPIC_API_KEY=sk-ant-...
+sudo -E onduty diagnose
+```
+
+| Option | Use it when |
+|---|---|
+| default (Claude Sonnet) | Most runs: fast, inexpensive, good at connecting a few findings |
+| `--model claude-opus-5-5` | A box with many findings, or you want the deepest reasoning |
+| `ONDUTY_LLM_MODEL=...` | Set the model once for every run on that machine |
+| `ANTHROPIC_BASE_URL=...` | Route requests through your company's AI gateway or proxy |
+| `--no-llm` | Skip the AI for one run |
+| `--offline` | No AI and no network at all |
+
+Defaults can live in `~/.config/onduty/config.yaml`; the key always comes from the environment.
+
+```yaml
+llm:
+  provider: anthropic
+  model: claude-sonnet-5-5   # or pass --model
+  max_tokens: 16000
+  base_url: https://api.anthropic.com   # or ANTHROPIC_BASE_URL (gateways/proxies)
+mask:
+  ips: true      # secrets are always masked; IPs and emails are optional
+  emails: true
+```
+
+Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
+`ONDUTY_MASK_IPS`, `ONDUTY_MASK_EMAILS`. The API key is read only from
+`ANTHROPIC_API_KEY`, never from the config file.
+
+## Tested, not promised
+
+29 scenarios, each a container that breaks itself the way production servers do, run on Ubuntu 24.04, Debian 12, AlmaLinux 9 and Rocky 9. Every playbook has unit tests; all but four checks (high load, failed systemd units, OOM kills inside other containers, inodes exhausted) also have a scenario. Six scenarios are **healthy servers full of everyday noise** (old errors in logs, bot traffic, Docker DNS, weekly cron jobs, write bursts) that must report nothing.
+
+A separate **blind set**, written apart and never used for tuning, keeps the score honest. Its misses are listed below, not hidden.
 
 Each scenario in `bench/scenarios/` is a container that breaks itself (or, for
 `healthy`, doesn't); onduty runs inside it with `--no-llm` and must name every
@@ -153,137 +366,29 @@ Run it with `SCEN_DIR=bench/blind bench/matrix.sh`.
 them. Needs Docker. Runs are parallel-safe: each gets its own container names
 and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
 
-## Install
+## Requirements
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | sh
-```
+- Linux on amd64 or arm64. The binary is static: no runtime dependencies.
+- Tested on Ubuntu 24.04, Debian 12, AlmaLinux 9 and Rocky 9. AlmaLinux and Rocky are rebuilds of RHEL, so RHEL 9, Oracle Linux, CentOS Stream and CloudLinux should behave the same.
+- Root is recommended for full visibility. Without it, onduty still runs and lists what it couldn't read.
 
-Downloads the static binary for your CPU (linux amd64 or arm64) from the
-latest release, verifies its SHA-256 against the release's `checksums.txt`
-and installs it to `~/.local/bin`. No root needed. Pin a version with
-`ONDUTY_VERSION=v0.1.0`, choose the directory with `ONDUTY_INSTALL_DIR`.
-Prefer to read it first? Download `install.sh`, read it, then run it. Or
-build from source with `make build`.
+## Roadmap
 
-## Usage
+- **Safe fixes:** every fix as a diff, with dry-run, a config snapshot, your approval and automatic rollback.
+- **More LLM providers:** OpenAI-compatible APIs, including local models through Ollama.
+- **Night Watch:** run in the background and send a summary with an Approve button.
+- **Fleet:** many servers over SSH, per-host history and postmortems.
 
-```sh
-make build                                 # bin/onduty, static, CGO_ENABLED=0
-bin/onduty diagnose --no-llm               # playbooks only, no LLM call
-bin/onduty diagnose --offline              # nothing leaves the box: no DNS queries, no LLM
-bin/onduty diagnose -f markdown -o report.md
-ANTHROPIC_API_KEY=... bin/onduty diagnose  # adds an evidence-cited summary
-```
+## Contributing
 
-Formats: `terminal` (default), `markdown`, `json`.
+Bug reports with the output of `onduty diagnose -f markdown` are the most useful contribution. To add a check, see [CONTRIBUTING.md](CONTRIBUTING.md): every playbook comes with a scenario that runs in the benchmark on all four distros.
 
-Config: `~/.config/onduty/config.yaml` (all optional)
-
-```yaml
-llm:
-  provider: anthropic
-  model: claude-sonnet-5-5   # or pass --model
-  max_tokens: 16000
-  base_url: https://api.anthropic.com   # or ANTHROPIC_BASE_URL (gateways/proxies)
-mask:
-  ips: true      # secrets are always masked; IPs and emails are optional
-  emails: true
-```
-
-Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
-`ONDUTY_MASK_IPS`, `ONDUTY_MASK_EMAILS`. The API key is read only from
-`ANTHROPIC_API_KEY`, never from the config file.
-
-## Trust model
-
-- **Read-only.** Every command goes through an exact-argv allow-list
-  (`internal/collect/runner.go`) and runs without a shell, from fixed system
-  paths, with a clean environment. File reads are allow-listed by path, checked
-  again after symlinks are resolved, and secrets such as `/etc/shadow`,
-  `/proc/*/environ` and private keys are deny-listed. A test fails the build if
-  any other package imports `os/exec`. Two checks look wider, without reading
-  content: a bounded, single-filesystem metadata walk (names, sizes, times) to
-  name the file filling a disk and to count mail queue files, and one DNS
-  query (`. NS`, nothing about the host) to each configured nameserver
-  (skipped with `--offline`, which also turns off the LLM call). See [What onduty touches](#what-onduty-touches).
-- **Facts first.** Playbooks (`playbooks/*.yaml`) find the problems. Every
-  finding carries numbered evidence (command or file plus an excerpt).
-- **Masked.** Before anything goes to an LLM: tokens, keys, passwords, URL
-  credentials, the hostname and (optionally) IPs and emails are replaced with
-  stable placeholders.
-- **Optional LLM.** Without a key, or with `--no-llm` or `--offline`, the
-  report is complete.
-- **Works on minimal boxes.** If the system has no CA certificates, onduty
-  falls back to a bundled copy of Mozilla's root CAs for the LLM call; a
-  system CA store always takes precedence.
-
-## What onduty touches
-
-Everything below is read-only. onduty never writes, restarts, kills or deletes
-anything; the only file it can create is the report you ask for with `-o`.
-
-- **Reads** files under `/proc`, `/sys/fs/cgroup`, `/etc`, `/var/log`,
-  PHP-FPM config under `/usr/local/etc`, the file `/etc/resolv.conf` links
-  to under `/run` (systemd-resolved, NetworkManager, resolvconf), the utmp
-  file (`/run/utmp`: who is logged in), user crontabs (`/var/spool/cron`)
-  and package-manager lock state (`/var/lib/dpkg/updates`, dnf/yum lock pid
-  files). Secrets are never read:
-  `/etc/shadow`, `/etc/sudoers*`, SSH host keys, `/proc/*/environ`, private
-  keys.
-- **Looks at metadata only** (names, sizes, owners, modes, times; never
-  content) to name the file filling a disk, count mail queue files, and
-  check web document root permissions, cron job commands and output files,
-  and package lock files.
-- **Runs** only these commands, with these exact arguments, without a shell:
-  `systemctl list-units --type=service --state=failed ...`,
-  `systemctl is-enabled <unit>`, `journalctl -k ...`, `journalctl -u <unit> ...`,
-  `dmesg -T`, `postqueue -p`, `exim -bpc`, `chronyc -n tracking`,
-  `timedatectl show`, `fail2ban-client status [<jail>]`,
-  `docker ps -a --no-trunc --format ...`
-  (`internal/collect/runner.go`). chronyc, fail2ban-client and docker only
-  talk to their local daemon; docker ps runs only to name a container whose
-  processes the OOM killer killed.
-- **Sends packets off the box** in one place: one DNS query (`. NS`, nothing
-  about the host) to each nameserver in `/etc/resolv.conf`, to tell a dead
-  resolver from a working one. `--offline` skips it; local resolver checks
-  (missing `resolv.conf`, local resolver not running) still run, and the
-  report lists what was not checked under "Limited visibility".
-- **The LLM call** (only with an API key, and without `--no-llm` or
-  `--offline`) sends the masked report to the configured provider. For
-  nothing at all to leave the box, use `--offline`: it implies `--no-llm`
-  and prints a note saying so.
-
-## Playbooks
-
-disk-full · disk-filling (fast growth below the threshold, names the growing
-file and its writer) · oom-kill · oom-kill-container (kills at a
-container's own memory limit on a Docker host, one line per container) ·
-oom-kill-container-removed (the same for a container since removed: info) · runaway-cpu · high-load · service-down
-(nginx, apache, mysql; names the process holding the port on "Address already
-in use") · ssl-expiring · systemd-failed · mysql-too-many-connections ·
-php-fpm-pool-exhausted (names the slow scripts) · mail-queue-stuck (postfix,
-exim) · dns-resolver-broken · fail2ban-banning-admin (a banned IP that also
-logs in successfully) · cron-silent-failure (errors in a job's output log,
-output not updated, missing/non-executable command, scripts run-parts skips,
-MAILTO bounces, cron discarding output) · pkg-manager-lock-stuck (apt/dpkg/rpm
-/dnf lock held by a stopped or old process) · webroot-permissions (docroot not
-readable by the web server user, "Permission denied" and 403s) ·
-zombie-processes (names the parent not reaping) · time-drift (time daemon not
-synchronised, clock offset, "certificate not yet valid")
-
-## Development
-
-```sh
-make test    # gofmt check, go vet, go test ./...
-make bench   # benchmark scenarios
-bin/onduty facts   # hidden: dump raw collected facts as JSON
-demo/record.sh     # demo/onduty.gif with vhs, on the nginx-crashed scenario
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) to add a playbook and scenario, and
-[SECURITY.md](SECURITY.md) to report a vulnerability.
+Security issues: see [SECURITY.md](SECURITY.md).
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0.
+
+---
+
+<sub>onduty is free and always will be. If you'd rather have a human on call for your servers too, see [Ops on Duty](https://opsonduty.github.io/#oncall).</sub>
