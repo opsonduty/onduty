@@ -48,8 +48,15 @@ bench/matrix.sh                    # ubuntu:24.04, debian:12, almalinux:9, rocky
 AS_USER=nobody bench/matrix.sh     # onduty as a non-root user
 SCEN_DIR=bench/blind bench/matrix.sh   # the blind holdout set
 KEEP=1 bench/run.sh nginx-crashed  # keep the container to look inside
-bench/test-setup-retry.sh          # self-test of the harness
+FORCE=1 bench/run.sh               # run even if the host disk is nearly full
+bench/test-setup-retry.sh          # self-tests of the harness
+bench/test-diskguard.sh
 ```
+
+The bench stops before it starts if the disk Docker uses is more than 80%
+full or has less than 8G free: its images and containers fill the same disk,
+and a filling host disk shows up as disk-filling findings in every scenario.
+It prints the cleanup commands.
 
 Runs are parallel-safe: each gets its own container names and output
 directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest). The

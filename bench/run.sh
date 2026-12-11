@@ -10,6 +10,8 @@
 #   AS_USER=nobody bench/run.sh       # run onduty as this user inside the container
 #   MAX_SETUP_RETRIES=0 bench/run.sh  # no restart of a scenario whose container dies
 #                                     # before it is ready (default 2; retries are logged)
+#   FORCE=1 bench/run.sh              # run even if the host disk is nearly full
+#                                     # (default: stop above 80% or below 8G free)
 #
 # A scenario directory may hold docker.flags (extra docker run flags),
 # docker.network (run on a user-defined network) and run.user (always run
@@ -33,6 +35,9 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=bench/diskguard.sh
+. "$ROOT/bench/diskguard.sh"
+diskguard || exit 3
 DISTRO="${DISTRO:-debian:12}"
 SCEN_DIR="${SCEN_DIR:-bench/scenarios}"
 MAX_SETUP_RETRIES="${MAX_SETUP_RETRIES:-2}"
