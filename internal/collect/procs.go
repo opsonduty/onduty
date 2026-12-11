@@ -155,32 +155,59 @@ func procHidden(env *Env) {
 	}
 }
 
+// cpuRow is one process's CPU use over the sample.
+type cpuRow struct {
+	ps  procStat
+	cpu float64 // percent of one CPU
+	dur float64 // seconds between the process's own two reads
+}
+
+type cpuSample struct {
+	rows []cpuRow // busiest first
+	err  error
+	ok   bool // /proc was readable
+}
+
+// sampleCPU measures every process's CPU use over env.CPUSample, once per
+// run: the processes and load collectors share it.
+func (env *Env) sampleCPU(ctx context.Context) cpuSample {
+	env.cpuOnce.Do(func() {
+		s0 := sampleProcs(env)
+		if len(s0) == 0 {
+			return
+		}
+		env.cpu.ok = true
+		if err := env.Sleep(ctx, env.CPUSample); err != nil {
+			env.cpu.err = err
+			return
+		}
+		for pid, b := range sampleProcs(env) {
+			a, ok := s0[pid]
+			if !ok || pid == env.SelfPID || b.ticks < a.ticks {
+				continue
+			}
+			// Each process is timed between its own two reads: a /proc
+			// scan takes a while, and the whole scan undercounts it.
+			d := b.at.Sub(a.at).Seconds()
+			env.cpu.rows = append(env.cpu.rows, cpuRow{b, cpuPct(b.ticks-a.ticks, d), d})
+		}
+		sort.Slice(env.cpu.rows, func(i, j int) bool { return env.cpu.rows[i].cpu > env.cpu.rows[j].cpu })
+	})
+	return env.cpu
+}
+
 func collectProcesses(ctx context.Context, env *Env) *Fact {
 	f := newFact("processes")
 	procHidden(env)
-	s0 := sampleProcs(env)
-	if len(s0) == 0 {
+	smp := env.sampleCPU(ctx)
+	if !smp.ok {
 		return f.unavailable("cannot read /proc")
 	}
-	if err := env.Sleep(ctx, env.CPUSample); err != nil {
-		return f.fail(err)
+	if smp.err != nil {
+		return f.fail(smp.err)
 	}
-	s1 := sampleProcs(env)
+	rows := smp.rows
 	up := uptime(env)
-
-	type row struct {
-		ps  procStat
-		cpu float64
-	}
-	var rows []row
-	for pid, b := range s1 {
-		a, ok := s0[pid]
-		if !ok || pid == env.SelfPID || b.ticks < a.ticks {
-			continue
-		}
-		rows = append(rows, row{b, cpuPct(b.ticks-a.ticks, b.at.Sub(a.at).Seconds())})
-	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].cpu > rows[j].cpu })
 	names := userNames(env)
 	for _, r := range rows[:min(5, len(rows))] {
 		if r.cpu < 1 {
@@ -200,7 +227,7 @@ func collectProcesses(ctx context.Context, env *Env) *Fact {
 			"pid": r.ps.pid, "comm": r.ps.comm, "cmdline": cmdline, "user": user,
 			"cpu_pct": cpu, "rss_mb": rssMB, "age_s": int64(age), "age_h": humanDuration(age),
 		}, Evidence{
-			Source: fmt.Sprintf("/proc/%d/stat sampled over %.1fs", r.ps.pid, r.ps.at.Sub(s0[r.ps.pid].at).Seconds()),
+			Source: fmt.Sprintf("/proc/%d/stat sampled over %.1fs", r.ps.pid, r.dur),
 			Excerpt: fmt.Sprintf("PID     USER      %%CPU  RSS     AGE     COMMAND\n%-7d %-9s %5.1f %-7s %-7s %s",
 				r.ps.pid, user, cpu, fmt.Sprintf("%dM", rssMB), humanDuration(age), cmdline),
 		})
@@ -208,7 +235,52 @@ func collectProcesses(ctx context.Context, env *Env) *Fact {
 	return f
 }
 
-func collectLoad(_ context.Context, env *Env) *Fact {
+// cpuGroup is the CPU use of all processes with one command name.
+type cpuGroup struct {
+	comm  string
+	n     int
+	pid   int // the only pid, when n == 1
+	total float64
+}
+
+// topCPU groups the sample by command and returns the busiest groups that
+// use at least 10% of a CPU (at most three): load is often many processes
+// that are each modest, like six `yes` at 33% on two CPUs, which no
+// single-process check sees.
+func topCPU(rows []cpuRow) []cpuGroup {
+	by := map[string]*cpuGroup{}
+	for _, r := range rows {
+		g := by[r.ps.comm]
+		if g == nil {
+			g = &cpuGroup{comm: r.ps.comm, pid: r.ps.pid}
+			by[r.ps.comm] = g
+		}
+		g.n++
+		g.total += r.cpu
+	}
+	var gs []cpuGroup
+	for _, g := range by {
+		if g.total >= 10 {
+			gs = append(gs, *g)
+		}
+	}
+	sort.Slice(gs, func(i, j int) bool {
+		if gs[i].total != gs[j].total {
+			return gs[i].total > gs[j].total
+		}
+		return gs[i].comm < gs[j].comm
+	})
+	return gs[:min(3, len(gs))]
+}
+
+func (g cpuGroup) String() string {
+	if g.n == 1 {
+		return fmt.Sprintf("%s (pid %d), ~%.0f%% CPU", g.comm, g.pid, g.total)
+	}
+	return fmt.Sprintf("%s x%d, ~%.0f%% CPU total", g.comm, g.n, g.total)
+}
+
+func collectLoad(ctx context.Context, env *Env) *Fact {
 	f := newFact("load")
 	b, err := env.Files.ReadFile("/proc/loadavg")
 	if err != nil {
@@ -222,10 +294,28 @@ func collectLoad(_ context.Context, env *Env) *Fact {
 	l5, _ := strconv.ParseFloat(fs[1], 64)
 	l15, _ := strconv.ParseFloat(fs[2], 64)
 	n := onlineCPUs(env)
+	evs := []Evidence{{Source: "/proc/loadavg", Excerpt: strings.TrimSpace(string(b)) + fmt.Sprintf("   (%d CPUs)", n)}}
+	// Who is busy: the shared process sample, grouped by command.
+	var top []string
+	if smp := env.sampleCPU(ctx); smp.ok && smp.err == nil {
+		gs := topCPU(smp.rows)
+		var lines []string
+		for _, g := range gs {
+			top = append(top, g.String())
+			lines = append(lines, fmt.Sprintf("%-16s %3d process(es)  %6.1f%% CPU", g.comm, g.n, g.total))
+		}
+		if len(lines) > 0 {
+			evs = append(evs, Evidence{
+				Source:  fmt.Sprintf("/proc/*/stat sampled over %.0fs, grouped by command", env.CPUSample.Seconds()),
+				Excerpt: "COMMAND          PROCESSES       CPU (100% = one CPU)\n" + strings.Join(lines, "\n"),
+			})
+		}
+	}
 	f.add(map[string]any{
 		"load1": l1, "load5": l5, "load15": l15, "ncpu": n,
 		"load1_per_cpu": round1(l1 / float64(n)),
-	}, Evidence{Source: "/proc/loadavg", Excerpt: strings.TrimSpace(string(b)) + fmt.Sprintf("   (%d CPUs)", n)})
+		"top_cpu":       strings.Join(top, "; "),
+	}, evs...)
 	return f
 }
 

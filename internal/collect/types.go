@@ -109,6 +109,11 @@ type Env struct {
 	// has when it passes, and marks collectors still running as timed out
 	// (0: no bound).
 	CollectTimeout time.Duration
+
+	// cpu is the process CPU sample, taken once and shared by the
+	// processes and load collectors.
+	cpuOnce sync.Once
+	cpu     cpuSample
 }
 
 // DefaultEnv returns an Env for the real machine.

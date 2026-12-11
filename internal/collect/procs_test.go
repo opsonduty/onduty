@@ -56,3 +56,51 @@ func TestRunawayTimedPerProcess(t *testing.T) {
 		t.Errorf("evidence: %s", r.Evidence[0].Source)
 	}
 }
+
+// TestLoadNamesBusiestCommands: high load from many modest processes
+// (six yes at ~33% on two CPUs) is named by command, from the same sample
+// the processes collector uses.
+func TestLoadNamesBusiestCommands(t *testing.T) {
+	files := map[string]string{
+		"/proc/uptime": "1000.0 0\n", "/proc/loadavg": "4.38 1.43 0.58 7/238 1265006\n",
+		"/proc/stat": "cpu  1 2 3\ncpu0 1 2 3\ncpu1 1 2 3\n",
+	}
+	// pids 200-205: yes, 66 ticks each over the 2s sample (~33%);
+	// 300: java at 25 ticks (~12%); 301: sshd at 4 ticks (~2%, too small).
+	for pid := 200; pid <= 205; pid++ {
+		files[fmt.Sprintf("/proc/%d/stat", pid)] = statLine(pid, "yes", 0)
+	}
+	files["/proc/300/stat"] = statLine(300, "java", 0)
+	files["/proc/301/stat"] = statLine(301, "sshd", 0)
+	env := testEnv(t, files, nil)
+	env.CPUSample = 2 * time.Second
+	clock := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	env.Now = func() time.Time { return clock }
+	env.Sleep = func(_ context.Context, d time.Duration) error {
+		clock = clock.Add(d)
+		for pid := 200; pid <= 205; pid++ {
+			_ = os.WriteFile(filepath.Join(env.Files.Root, fmt.Sprintf("/proc/%d/stat", pid)), []byte(statLine(pid, "yes", 66)), 0o644)
+		}
+		_ = os.WriteFile(filepath.Join(env.Files.Root, "/proc/300/stat"), []byte(statLine(300, "java", 25)), 0o644)
+		return os.WriteFile(filepath.Join(env.Files.Root, "/proc/301/stat"), []byte(statLine(301, "sshd", 4)), 0o644)
+	}
+	sleeps := 0
+	inner := env.Sleep
+	env.Sleep = func(ctx context.Context, d time.Duration) error { sleeps++; return inner(ctx, d) }
+
+	procs := collectProcesses(context.Background(), env)
+	load := collectLoad(context.Background(), env)
+	if sleeps != 1 {
+		t.Errorf("the CPU sample must be taken once and shared, slept %d times", sleeps)
+	}
+	if len(procs.Records) != 5 {
+		t.Errorf("processes still lists the top 5: %d", len(procs.Records))
+	}
+	r := load.Records[0]
+	if got, want := r.Fields["top_cpu"], "yes x6, ~198% CPU total; java (pid 300), ~12% CPU"; got != want {
+		t.Errorf("top_cpu = %q, want %q", got, want)
+	}
+	if len(r.Evidence) != 2 || !strings.Contains(r.Evidence[1].Excerpt, "yes                6 process(es)   198.0% CPU") {
+		t.Errorf("evidence: %+v", r.Evidence)
+	}
+}

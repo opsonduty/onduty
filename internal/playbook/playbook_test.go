@@ -136,7 +136,9 @@ func TestPlaybooks(t *testing.T) {
 			true, Warning, []string{"report-worker (pid 77, user root) is using 99.6% CPU", "top -p 77"}},
 		{"runaway-cpu", facts("processes", map[string]any{"pid": 1, "comm": "x", "cpu_pct": 30.0}), false, "", nil},
 
-		{"high-load", facts("load", map[string]any{"load1": 9.5, "load5": 8.0, "load15": 4.0, "ncpu": 2, "load1_per_cpu": 4.8}), true, Critical, []string{"9.5 (1m)"}},
+		{"high-load", facts("load", map[string]any{"load1": 9.5, "load5": 8.0, "load15": 4.0, "ncpu": 2, "load1_per_cpu": 4.8}), true, Critical, []string{"9.5 (1m)", "see runaway-cpu findings"}},
+		{"high-load", facts("load", map[string]any{"load1": 4.4, "load5": 1.4, "load15": 0.6, "ncpu": 2, "load1_per_cpu": 2.2, "top_cpu": "yes x6, ~199% CPU total; java (pid 77), ~12% CPU"}),
+			true, Warning, []string{"2.2 per CPU. Busiest: yes x6, ~199% CPU total; java (pid 77), ~12% CPU", "(here: yes x6, ~199% CPU total"}},
 		{"high-load", facts("load", map[string]any{"load1": 1.0, "ncpu": 2, "load1_per_cpu": 0.5}), false, "", nil},
 
 		{"service-down", facts("services", map[string]any{"name": "nginx", "binary": "/usr/sbin/nginx", "running": false, "expected_running": true, "unit": "",
