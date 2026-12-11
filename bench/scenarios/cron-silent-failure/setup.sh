@@ -18,5 +18,5 @@ for d in 3 2 1; do
 done
 touch -d '-1 day' /var/log/sales-report.log
 if command -v cron >/dev/null; then cron; else crond; fi
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

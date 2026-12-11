@@ -27,5 +27,5 @@ echo "report done" > /var/log/report.log;   touch -d "$(date -d '2 days ago' +%F
 echo "billing done" > /var/log/billing.log; touch -d "$(date -d '10 days ago' +%F) 23:15" /var/log/billing.log
 echo "digest done" > /var/log/digest.log;   touch -d "$(date -d '3 days ago' +%F) 22:30" /var/log/digest.log
 if command -v cron >/dev/null; then cron; else crond; fi
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

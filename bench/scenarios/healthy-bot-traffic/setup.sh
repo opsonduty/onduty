@@ -30,5 +30,5 @@ for _ in 1 2 3; do
   get 'Mozilla/5.0' /wp-login.php
 done
 curl -s -o /dev/null -H 'Host: shop.example.test' -e 'http://Too many connections.example/' http://127.0.0.1:8080/
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

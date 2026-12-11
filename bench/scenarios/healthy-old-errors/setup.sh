@@ -26,5 +26,5 @@ echo "$(date -d "$old" '+%b %e %H:%M:%S') web1 chronyd[612]: System clock wrong 
 echo "$(date -d "$old" '+%b %e %H:%M:%S') web1 chronyd[612]: Can't synchronise: no selectable sources" >> /var/log/messages
 echo "$(date -d "$old" '+%Y/%m/%d %H:%M:%S') [crit] 812#812: *41 open() \"/var/www/shop/index.html\" failed (13: Permission denied), client: 127.0.0.1, server: shop.example.test, request: \"GET / HTTP/1.1\"" >> /var/log/nginx/error.log
 nginx
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

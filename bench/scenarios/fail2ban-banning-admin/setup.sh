@@ -25,5 +25,5 @@ f2b() { date -d "$1" '+%Y-%m-%d %H:%M:%S,123'; }
   for i in 1 2 3; do echo "$(f2b '-40 minutes') fail2ban.filter        [811]: INFO    [sshd] Found $ADMIN - $(date '+%Y-%m-%d %H:%M:%S')"; done
   echo "$(f2b '-40 minutes') fail2ban.actions       [811]: NOTICE  [sshd] Ban $ADMIN"
 } >>/var/log/fail2ban.log
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

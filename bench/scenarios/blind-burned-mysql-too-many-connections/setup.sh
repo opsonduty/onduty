@@ -26,5 +26,5 @@ for _ in 1 2 3 4 5; do
   echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') ERROR database connection failed: $out" >>/var/log/shop/app.log
   sleep 1
 done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

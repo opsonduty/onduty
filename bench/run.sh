@@ -21,7 +21,13 @@
 # at the newest. Only this run's containers are removed on exit.
 #
 # Each scenario is a container that breaks itself (setup.sh) and then
-# touches /tmp/onduty-ready. onduty is bind-mounted read-only and run with
+# prints a line ONDUTY-READY to stdout. The harness watches `docker logs`
+# for it and never runs anything inside the container before that: a
+# `docker exec` probe is a process in the scenario's cgroup, and in a
+# memory-limited scenario it can be what tips the container over. (A
+# setup.sh without the line, such as an older one that only touches
+# /tmp/onduty-ready, is still probed for that file with docker exec.)
+# onduty is bind-mounted read-only and run with
 # `diagnose --no-llm --format json`; bench/score compares the report with
 # expected.yaml. Nothing here touches the host beyond docker build/run.
 set -uo pipefail
@@ -98,6 +104,8 @@ for s in "${scenarios[@]}"; do
   # container down: exit 137) is a harness flake, not a detection miss: it
   # is started again, at most MAX_SETUP_RETRIES times, and the retry is
   # logged (in the result line and $s.notready.<attempt>.log).
+  legacy=1
+  grep -q 'ONDUTY-READY' "$dir/setup.sh" 2>/dev/null && legacy=0
   ready=0 died=0 retried=() runfail=""
   for attempt in $(seq 1 $((MAX_SETUP_RETRIES + 1))); do
     docker rm -f "$name" >/dev/null 2>&1
@@ -110,7 +118,11 @@ for s in "${scenarios[@]}"; do
     fi
     died=0
     for _ in $(seq 1 60); do
-      if docker exec "$name" test -f /tmp/onduty-ready 2>/dev/null; then ready=1; break; fi
+      if [ "$legacy" = 1 ]; then
+        docker exec "$name" test -f /tmp/onduty-ready 2>/dev/null && { ready=1; break; }
+      elif docker logs "$name" 2>/dev/null | grep -qx 'ONDUTY-READY'; then
+        ready=1; break
+      fi
       if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != true ]; then died=1; break; fi
       sleep 1
     done

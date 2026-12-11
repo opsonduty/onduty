@@ -3,5 +3,5 @@
 # because of the broken config. Config-parse errors go to stderr (on a real
 # host systemd puts them in the journal); here we append them to error.log.
 nginx 2>>/var/log/nginx/error.log || true
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

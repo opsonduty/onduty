@@ -29,11 +29,12 @@ docker run -d --name "$NAME" --hostname web1 \
   $(cat "$SCEN/docker.flags" 2>/dev/null) \
   onduty-demo/nginx-crashed >/dev/null
 
+ready() { docker logs "$NAME" 2>/dev/null | grep -qx ONDUTY-READY; }
 for _ in $(seq 1 60); do
-  docker exec "$NAME" test -f /tmp/onduty-ready 2>/dev/null && break
+  ready && break
   sleep 1
 done
-docker exec "$NAME" test -f /tmp/onduty-ready || { echo "scenario never became ready" >&2; exit 1; }
+ready || { echo "scenario never became ready" >&2; exit 1; }
 
 vhs demo/onduty.tape
 echo "wrote demo/onduty.gif" >&2

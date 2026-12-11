@@ -23,5 +23,5 @@ for i in 1 2 3; do
   echo "$(date -Is) uploader[77]: ERROR write /srv/uploads/tmp-$i.part: no space left on device" >> /var/log/app.log
   echo "$(date -Is) uploader[77]: WARN retry in 30s" >> /var/log/app.log
 done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

@@ -18,5 +18,5 @@ C
 nginx
 sleep 1
 for _ in 1 2 3 4 5; do curl -s -o /dev/null -H 'Host: shop.example.com' http://127.0.0.1:8080/; done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

@@ -40,5 +40,5 @@ for _ in $(seq 1 30); do
   grep -qs 'max_children' /var/log/php*-fpm.log /var/log/php-fpm/*.log && break
   sleep 1
 done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

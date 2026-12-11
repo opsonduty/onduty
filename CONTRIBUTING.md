@@ -89,7 +89,9 @@ A scenario is a container that breaks itself, in
 
 ```
 Dockerfile      ARG BASE=debian:12 / FROM ${BASE}; install what you need
-setup.sh        break things, then: touch /tmp/onduty-ready; exec sleep infinity
+setup.sh        break things, then: echo ONDUTY-READY; exec sleep infinity
+                (the harness watches docker logs for that line and runs
+                nothing inside the container before it)
 expected.yaml   what onduty must report
 docker.flags    optional extra `docker run` flags
 ```

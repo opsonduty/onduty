@@ -26,5 +26,5 @@ server {
 C
 mkdir -p /var/www/shop
 nginx >/dev/null 2>&1   # fails: address already in use
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

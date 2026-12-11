@@ -5,5 +5,5 @@ if command -v apache2ctl >/dev/null; then apache2ctl start; else httpd; fi
 sleep 1
 mkdir -p /var/log/nginx
 nginx 2>>/var/log/nginx/error.log || true
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

@@ -21,5 +21,5 @@ done
 W
 chmod +x /usr/local/bin/burst-when-onduty-runs
 /usr/local/bin/burst-when-onduty-runs &
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

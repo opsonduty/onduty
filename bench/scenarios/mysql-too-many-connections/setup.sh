@@ -22,5 +22,5 @@ for _ in 1 2; do
   done
 done
 echo "$(date -Is) shop-worker[311]: INFO retrying in 5s" >> /var/log/shop-worker.log
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

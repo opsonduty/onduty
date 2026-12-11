@@ -7,5 +7,5 @@ for i in 1 2 3; do
   echo "$(date -Is) billing-sync[512]: WARN retry $i/5 in 30s" >> /var/log/billing-sync.log
 done
 echo "$(date -Is) node[88]: Error: getaddrinfo EAI_AGAIN cdn.example.test" >> /var/log/app.log
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

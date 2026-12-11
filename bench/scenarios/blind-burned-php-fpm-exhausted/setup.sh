@@ -50,5 +50,5 @@ sleep 1
   done
 ) &
 sleep 25
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

@@ -21,5 +21,5 @@ else
       timeout 8 dnf -y -C install nano 2>&1; } >>/var/log/nightly-update.log
   done
 fi
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

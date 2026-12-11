@@ -24,5 +24,5 @@ echo "$(date -Is) app[42]: INFO upstream recovered on attempt 2" >> /var/log/app
 # Half-full data volume (64 MiB tmpfs, see docker.flags).
 dd if=/dev/zero of=/data/uploads.bin bs=1M count=32 2>/dev/null
 
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

@@ -13,5 +13,5 @@ W
 chmod +x /usr/local/bin/worker
 /usr/local/bin/worker &
 sleep 2
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

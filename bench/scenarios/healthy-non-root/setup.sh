@@ -12,5 +12,5 @@ echo "0 2 * * * root /root/backup.sh > /root/backup.log 2>&1" >> /etc/crontab
 touch -d '60 days ago' /etc/crontab
 if command -v cron >/dev/null; then cron; else crond; fi
 nginx
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

@@ -7,5 +7,5 @@ printf 'server 192.0.2.10 iburst\ndriftfile /var/lib/chrony/chrony.drift\nmakest
 chown -R _chrony:_chrony /run/chrony /var/lib/chrony 2>/dev/null || chown -R chrony:chrony /run/chrony /var/lib/chrony 2>/dev/null
 chronyd -x -f "$CONF"
 sleep 3
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

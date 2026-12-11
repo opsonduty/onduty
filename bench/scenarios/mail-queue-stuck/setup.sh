@@ -15,5 +15,5 @@ for _ in $(seq 1 60); do
   [ "$(grep -c 'status=deferred' /var/log/mail.log 2>/dev/null)" -ge 10 ] && break
   sleep 1
 done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity
