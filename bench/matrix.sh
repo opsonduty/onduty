@@ -6,6 +6,12 @@
 #   AS_USER=nobody bench/matrix.sh          # onduty as a non-root user
 #   SCEN_DIR=bench/blind bench/matrix.sh    # another scenario set
 #   FORCE=1 bench/matrix.sh                 # run even if the host disk is nearly full
+#   KEEP_IMAGES=1 bench/matrix.sh           # keep each distro's scenario images
+#
+# After each distro, its onduty-bench images (onduty-bench/*:<distro tag>)
+# are removed: a full matrix keeps one distro's images on disk at a time,
+# so it stays under the disk guard. An image another run still uses is left
+# alone (docker rmi refuses it).
 #
 # Parallel-safe like run.sh: one RUN_ID and one output dir for all distros.
 set -uo pipefail
@@ -33,6 +39,11 @@ for d in "${distros[@]}"; do
     [[ " ${scen[*]} " == *" $name "* ]] || scen+=("$name")
   done < <(grep -E '^(PASS|FAIL)  ' "$log")
   echo "$d: ${score[$d]:-?}  (log: $log)" >&2
+  if [ "${KEEP_IMAGES:-0}" != 1 ] && [ "${KEEP:-0}" != 1 ]; then
+    tag="$(echo "$d" | tr ':/' '--')"
+    docker images --format '{{.Repository}}:{{.Tag}}' --filter "reference=onduty-bench/*:$tag" \
+      | xargs -r docker rmi >/dev/null 2>&1
+  fi
 done
 
 printf '\n| scenario |'; for d in "${distros[@]}"; do printf ' %s |' "$d"; done
