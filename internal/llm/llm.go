@@ -184,7 +184,12 @@ func indent(s string) string {
 	return "    " + strings.ReplaceAll(strings.TrimRight(s, "\n"), "\n", "\n    ")
 }
 
-var citeRe = regexp.MustCompile(`E(\d+)`)
+var (
+	citeRe = regexp.MustCompile(`\bE\d+\b`)
+	// A citation group: [E1, E2] as asked, or (E1, E2) as small models
+	// often write it. Text outside such groups is not read as a citation.
+	citeGroupRe = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)`)
+)
 
 // UnknownCitations returns evidence ids cited in text that the report does not contain.
 func UnknownCitations(text string, r *report.Report) []string {
@@ -196,7 +201,7 @@ func UnknownCitations(text string, r *report.Report) []string {
 	}
 	var bad []string
 	seen := map[string]bool{}
-	for _, br := range regexp.MustCompile(`\[[^\]]*\]`).FindAllString(text, -1) {
+	for _, br := range citeGroupRe.FindAllString(text, -1) {
 		for _, m := range citeRe.FindAllString(br, -1) {
 			if !known[m] && !seen[m] {
 				seen[m] = true

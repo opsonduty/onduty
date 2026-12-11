@@ -87,6 +87,15 @@ func TestUnknownCitations(t *testing.T) {
 	if bad := UnknownCitations("mysql is down [E1]; see also [E2, E7] and E9 outside brackets", r); len(bad) != 1 || bad[0] != "E7" {
 		t.Fatalf("got %v", bad)
 	}
+	// Parentheses count too: qwen2.5:3b wrote "(possibly systemd not
+	// installed, E4)" for a report with E1-E3, and it went unflagged.
+	if bad := UnknownCitations("OOM -> nginx down (E1, E2) (possibly systemd not installed, E4) [E5]", r); len(bad) != 2 || bad[0] != "E4" || bad[1] != "E5" {
+		t.Fatalf("got %v", bad)
+	}
+	// Not citations: words that merely start with E and digits.
+	if bad := UnknownCitations("errno (E2BIG) and [E1x]", r); len(bad) != 0 {
+		t.Fatalf("got %v", bad)
+	}
 }
 
 // fakeAPI answers each call with the next (status, body) and records requests.
