@@ -62,6 +62,10 @@ type OpenAI struct {
 	keyEnv    string
 	azure     bool
 	maxTokens int
+	// maxCompletion: send max_completion_tokens. OpenAI's own API and
+	// Azure reject max_tokens for reasoning models; most other servers
+	// know only max_tokens.
+	maxCompletion bool
 	// URL is the full chat/completions URL, query included.
 	URL        string
 	Fallback   string // model to try once after a refusal (llm.fallback_model)
@@ -112,6 +116,7 @@ func NewOpenAI(p Preset, base, model, apiKey, apiVersion string, maxTokens int) 
 		u.Path += "/chat/completions"
 	}
 	o.URL = u.String()
+	o.maxCompletion = p.Azure || u.Hostname() == "api.openai.com"
 	return o, nil
 }
 
@@ -145,16 +150,6 @@ type chatResponse struct {
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-}
-
-// usesMaxCompletionTokens: OpenAI's own API and Azure reject max_tokens for
-// reasoning models; most other servers know only max_tokens.
-func (o *OpenAI) usesMaxCompletionTokens() bool {
-	if o.azure {
-		return true
-	}
-	u, err := url.Parse(o.URL)
-	return err == nil && u.Hostname() == "api.openai.com"
 }
 
 // refusal says why the answer is a refusal, or "" if it is not one.
@@ -229,7 +224,7 @@ func (o *OpenAI) call(ctx context.Context, model, system, user string) (*chatRes
 			{Role: "user", Content: user},
 		},
 	}
-	if o.usesMaxCompletionTokens() {
+	if o.maxCompletion {
 		req.MaxCompletionTokens = o.maxTokens
 	} else {
 		req.MaxTokens = o.maxTokens

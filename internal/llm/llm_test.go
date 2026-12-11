@@ -95,6 +95,7 @@ type fakeAPI struct {
 	replies []reply
 	reqs    []map[string]any
 	hdrs    []http.Header
+	urls    []string // path and query of each request
 }
 
 type reply struct {
@@ -111,6 +112,7 @@ func newFake(t *testing.T, replies ...reply) *fakeAPI {
 		_ = json.Unmarshal(b, &m)
 		f.reqs = append(f.reqs, m)
 		f.hdrs = append(f.hdrs, r.Header.Clone())
+		f.urls = append(f.urls, r.URL.RequestURI())
 		rp := f.replies[min(len(f.reqs)-1, len(f.replies)-1)]
 		for k, v := range rp.header {
 			w.Header().Set(k, v)

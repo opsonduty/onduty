@@ -48,7 +48,11 @@ func (e *APIError) Error() string {
 	case 529:
 		return fmt.Sprintf("%s: API overloaded, try again shortly", e.Provider)
 	}
-	return fmt.Sprintf("%s: HTTP %d %s%s", e.Provider, e.Status, e.Type, detail)
+	typ := ""
+	if e.Type != "" {
+		typ = " " + e.Type
+	}
+	return fmt.Sprintf("%s: HTTP %d%s%s", e.Provider, e.Status, typ, detail)
 }
 
 func retryable(status int) bool {
