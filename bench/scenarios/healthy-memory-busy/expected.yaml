@@ -1,0 +1,4 @@
+# A busy box well under its 64 MiB limit, after an old one-off big read:
+# no memory pressure now. Report nothing.
+expect: []
+exact: true

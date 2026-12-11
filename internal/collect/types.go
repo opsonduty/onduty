@@ -171,6 +171,7 @@ func Default() []Collector {
 		{"host", collectHost},
 		{"filesystems", collectFilesystems},
 		{"memory", collectMemory},
+		{"memory_pressure", collectMemoryPressure},
 		{"oom_kills", collectOOMKills},
 		{"processes", collectProcesses},
 		{"load", collectLoad},

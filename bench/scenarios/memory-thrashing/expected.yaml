@@ -1,0 +1,5 @@
+# The search indexer thrashes inside its 64 MiB limit: constant refaults and
+# major faults, the cgroup stalls on memory, and nothing is OOM-killed.
+finding: memory-thrashing
+keywords: ["search-indexer"]
+exact: true

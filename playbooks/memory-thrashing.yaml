@@ -1,0 +1,33 @@
+id: memory-thrashing
+title: Memory pressure, thrashing without an OOM kill
+severity: warning
+fact: memory_pressure
+# Measured over the sample window, not since boot: a big read at startup or
+# last night's backup leaves counters high but is not pressure now.
+# PSI alone is not enough: refaults from fast storage barely count as
+# stalls, and some kernels boot without PSI. Refaults (pages read back soon
+# after they were evicted) are the working set not fitting.
+any:
+  - stall_pct >= 20
+  - refaults_per_s >= 1000
+critical_if:
+  - stall_pct >= 50
+order_by: -refaults_per_s
+finding: >-
+  {{if .top_process}}{{.top_process}} (pid {{.top_pid}}) is thrashing{{else}}Thrashing{{end}} in {{.scope}}:
+  {{.refaults_per_s}} refaults/s and {{.majfaults_per_s}} major faults/s
+  {{- if .psi}}, tasks stalled on memory {{.stall_pct}}% of the time{{end}}
+  {{- if .top_process}}; {{.top_process}} alone takes {{.top_majfaults_per_s}} major faults/s{{end}}
+detail: >-
+  {{.scope}}: {{.refaults_per_s}} refaults/s{{if .top_process}}, most major faults: {{.top_process}} (pid {{.top_pid}}){{end}}
+root_cause: >-
+  The working set{{if .top_process}} of {{.top_process}}{{end}} does not fit in the memory {{.scope}} has,
+  so the kernel keeps evicting pages that are needed again moments later and reading them back
+  from disk. Nothing has to be OOM-killed (file pages can always be dropped), so no error is logged,
+  but every process there waits on disk instead of memory and is slow. Common causes: a cache, heap,
+  mmap'd index or database buffer that grew past the {{if .memory_limit}}memory limit ({{.memory_limit}}){{else}}RAM{{end}},
+  too many workers, or another process taking the memory it used to have.
+next_steps:
+  - "Watch it live: vmstat 1 5 (bi and si climb when pages are read back) and cat {{.pressure_file}}"
+  - "Who faults most and how big they are: ps -eo pid,comm,maj_flt,rss --sort=-maj_flt | head"
+  - "Give it room or shrink its working set: raise the {{if .memory_limit}}memory limit (memory.max, --memory, MemoryMax=){{else}}RAM{{end}}, or reduce the cache/heap/index size or worker count{{if .top_process}} of {{.top_process}}{{end}}"

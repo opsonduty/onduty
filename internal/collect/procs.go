@@ -20,6 +20,7 @@ type procStat struct {
 	ticks      uint64 // utime + stime
 	rssPages   uint64
 	startTicks uint64
+	majflt     uint64    // major page faults so far
 	at         time.Time // when this stat was read
 }
 
@@ -40,6 +41,7 @@ func parseProcStat(s string) (procStat, error) {
 	return procStat{
 		pid:        pid,
 		comm:       s[lp+1 : rp],
+		majflt:     atou(rest[9]),                   // field 12
 		ticks:      atou(rest[11]) + atou(rest[12]), // fields 14, 15
 		startTicks: atou(rest[19]),                  // field 22
 		rssPages:   atou(rest[21]),                  // field 24
