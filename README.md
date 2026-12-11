@@ -245,7 +245,18 @@ sudo onduty diagnose --provider ollama --model qwen2.5:7b  # a model on this mac
 
 A local model keeps the report on your machine or network: when the base URL is `localhost` or a loopback or private address (127/8, ::1, 10/8, 172.16/12, 192.168/16, fc00::/7), the report says `LLM: local model at <host>, nothing left your network.` onduty does not resolve host names to decide this, and it does not make the claim when the request would go through a proxy.
 
-The trade-off is quality and speed. On the `oom-took-nginx` scenario, qwen2.5:3b on a 2-CPU VM without a GPU answered in 25 to 35 seconds once loaded, and took over 3 minutes on its first call (loading the model, then reading the prompt). It followed the summary structure and linked the OOM kill to nginx, but in one run it cited evidence that did not exist (the report now flags such citations, in brackets or parentheses) and suggested a cgroup v1 file the evidence did not mention. Bigger models and a GPU should do better; they have not been measured here. Whatever the model writes, the findings and evidence above the summary come from the playbooks, not from the model.
+The trade-off is quality and speed. Both models below got the same masked report from the `oom-took-nginx` scenario (nginx down after OOM kills under a 64M limit; evidence E1 to E3):
+
+| | Claude Sonnet 5.5 (cloud) | qwen2.5:3b (Ollama, 2 CPUs, no GPU) |
+|---|---|---|
+| Time for the summary | about 5 s | 25 to 35 s once loaded; over 3 min on the first call |
+| Cause chain | 64M limit hit -> OOM kills -> nginx workers killed -> nginx down, each link cited | OOM kill -> nginx exited on signal 9, cited |
+| Unproven link | marked "(possibly)", with what would confirm it (dmesg unreadable, so the victims' names are unknown) | not marked |
+| Numbers | quoted from the evidence (605 times at the limit, 6 kills) | none |
+| Next steps | commands tied to the evidence; "check memory before restarting nginx" | generic ("restart nginx", "check `free -m`") |
+| Citations | all valid | valid in the final run; an earlier run cited a nonexistent E4 and a cgroup v1 file that is not in the evidence |
+
+The 3B model gets the outline right and the details loose; treat its summary as a pointer back to the findings. Bigger local models and a GPU should do better; they have not been measured here. The report flags citations to evidence that does not exist, in brackets or parentheses. Whatever the model writes, the findings and evidence above the summary come from the playbooks, not from the model.
 
 A local model gets 10 minutes per summary, a cloud one 3 (`llm.timeout` or `ONDUTY_LLM_TIMEOUT`, e.g. `15m`, to change it).
 
