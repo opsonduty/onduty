@@ -34,7 +34,7 @@ finding: >-
   {{- if .command_missing}}: its command {{.command}} does not exist{{end}}
   {{- if .not_executable}}: its command {{.command}} is not executable{{end}}
   {{- if .log_errors}}: its output log {{.output}} shows errors, last: {{.last_error}}{{end}}
-  {{- if .stale}}: its output {{.output}} was last written {{.output_age}} ago{{end}}
+  {{- if .stale}}: its output {{.output}} {{if eq .output_age "never written"}}was never written{{else}}was last written {{.output_age}} ago{{end}}{{end}}
   {{- if .mail_bounces}}: mail with its output to {{.mailto}} bounced {{.mail_bounces}} time(s){{end}}
   {{- if .artifact_small}}: its newest output {{.artifact_newest}} is only {{.artifact_size}}{{if .artifact_prev_size}} (the ones before: {{.artifact_prev_size}}){{end}}
   {{- else if .artifact_shrank}}: its newest output {{.artifact_newest}} is {{.artifact_size}}, the ones before were {{.artifact_prev_size}}{{end}}

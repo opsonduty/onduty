@@ -160,6 +160,9 @@ func TestPlaybooks(t *testing.T) {
 		{"cron-silent-failure", facts("cron", map[string]any{"kind": "mailbox", "job": "/usr/local/bin/cert-sync.sh", "user": "root", "source": "/var/mail/root", "mailbox": "/var/mail/root",
 			"mail_total": 12, "mail_unread": 12, "mailbox_size": "12K", "mail_age": "1d16h", "last_error": "rsync error: some files/attrs were not transferred (code 23)"}),
 			true, Warning, []string{`12 unread mails from cron pile up in /var/mail/root (12K) for job "/usr/local/bin/cert-sync.sh", the newest 1d16h ago says: rsync error`, "nobody reads that mailbox", "mail -f /var/mail/root"}},
+		{"cron-silent-failure", facts("cron", map[string]any{"kind": "job", "job": "0 2 * * * /x.sh > /var/out/sums", "user": "root", "source": "/etc/cron.d/x",
+			"output": "/var/out/sums", "stale": true, "output_age": "never written"}),
+			true, Critical, []string{"its output /var/out/sums was never written"}},
 		{"cron-silent-failure", facts("cron", map[string]any{"kind": "job", "job": "x", "artifact_small": false, "artifact_shrank": false, "artifact_stale": false}), false, "", nil},
 
 		{"runaway-cpu", facts("processes", map[string]any{"pid": 77, "comm": "report-worker", "user": "root", "cpu_pct": 99.6, "age_h": "5m", "cmdline": "/bin/sh /usr/local/bin/report-worker"}),
