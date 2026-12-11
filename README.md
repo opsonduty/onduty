@@ -161,7 +161,7 @@ Playbooks are plain YAML. See [CONTRIBUTING.md](CONTRIBUTING.md) to add one.
   +-----------+
 ```
 
-**It does:** read files and run allow-listed, read-only commands; tell you what it couldn't see when not run as root; send one DNS query per configured resolver (unless `--offline`); call an LLM only with your own key and only with masked data.
+**It does:** read files and run allow-listed, read-only commands; tell you what it couldn't see when not run as root; send one DNS query per configured resolver (unless `--offline`); call an LLM only when you configure one (your key, or a model you run) and only with masked data.
 
 **It never does:** write, restart, kill or delete anything; install agents or leave a daemon running; send telemetry; send secrets to an AI provider; call a server healthy when it simply couldn't look.
 
@@ -196,45 +196,85 @@ anything; the only file it can create is the report you ask for with `-o`.
   resolver from a working one. `--offline` skips it; local resolver checks
   (missing `resolv.conf`, local resolver not running) still run, and the
   report lists what was not checked under "Limited visibility".
-- **The LLM call** (only with an API key, and without `--no-llm` or
-  `--offline`) sends the masked report to the configured provider. For
+- **The LLM call** (only with a configured provider, and without `--no-llm`
+  or `--offline`) sends the masked report to that provider, or to a model
+  on your own machine or network (see [Local or cloud](#local-or-cloud)). For
   nothing at all to leave the box, use `--offline`: it implies `--no-llm`
   and prints a note saying so.
 
 ## AI summary (optional)
 
-The playbook report is complete on its own. With an API key, onduty also asks an LLM to connect the findings and explain them in plain words.
+The playbook report is complete on its own. With an LLM, onduty also asks a model to connect the findings and explain them in plain words. Any provider gets the same masked report, the same instructions and the same checks: every claim must cite evidence, and a citation to evidence that does not exist is flagged in the report.
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...
-sudo -E onduty diagnose
+sudo -E onduty diagnose                                    # Claude Sonnet (default)
+
+sudo onduty diagnose --provider ollama --model qwen2.5:7b  # a model on this machine
 ```
 
-| Option | Use it when |
-|---|---|
-| default (Claude Sonnet) | Most runs: fast, inexpensive, good at connecting a few findings |
-| `--model claude-opus-5-5` | A box with many findings, or you want the deepest reasoning |
-| `ONDUTY_LLM_MODEL=...` | Set the model once for every run on that machine |
-| `ANTHROPIC_BASE_URL=...` | Route requests through your company's AI gateway or proxy |
-| `--no-llm` | Skip the AI for one run |
-| `--offline` | No AI and no network at all |
+### Providers
 
-Defaults can live in `~/.config/onduty/config.yaml`; the key always comes from the environment.
+| `--provider` | Talks to | Key from | Default base URL |
+|---|---|---|---|
+| `anthropic` (default) | Claude Messages API | `ANTHROPIC_API_KEY` | `https://api.anthropic.com` (or `ANTHROPIC_BASE_URL`) |
+| `openai` | any OpenAI-compatible API: OpenAI, vLLM, LM Studio, llama.cpp, LiteLLM, a company gateway | `OPENAI_API_KEY`, optional off api.openai.com | `https://api.openai.com/v1` |
+| `ollama` | Ollama | none | `http://localhost:11434/v1` |
+| `azure` | Azure OpenAI | `AZURE_OPENAI_API_KEY` (sent as `api-key`) | none: `--base-url https://<resource>.openai.azure.com` |
+| `openrouter` | OpenRouter | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1` |
+| `gemini` | Gemini's OpenAI-compatible endpoint | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| `groq` | Groq | `GROQ_API_KEY` | `https://api.groq.com/openai/v1` |
+
+- `--model` is required for every provider except `anthropic` (default `claude-sonnet-5-5`). Model names change often; take one from the provider's model list (`ollama list` for Ollama).
+- `--base-url` points any provider elsewhere: a self-hosted server (`--provider openai --base-url http://10.0.0.5:8000/v1`), Ollama on another machine, a gateway.
+- Each cloud preset reads only its own key variable, so a key exported for one company is never sent to another.
+- Azure: `--model` is the deployment name, and requests go to `/openai/deployments/<model>/chat/completions?api-version=2024-10-21` (`llm.api_version` to change it). A base URL ending in `/openai/v1` uses Azure's v1 API instead.
+- Calls are plain HTTPS (no SDKs). 429 and 5xx answers are retried twice with backoff; a bad key or unknown model is not retried and the report says why. If the model refuses, onduty tries `llm.fallback_model` once (built in for Claude models), and otherwise reports without a summary.
+
+### Which to choose
+
+| You want | Use |
+|---|---|
+| The best explanation, little setup | `anthropic` (default). Sonnet is fast and good at tying a few findings into one cause chain; `--model claude-opus-5-5` for a box with many findings. |
+| Your company already pays for one cloud | its preset (`azure`, `gemini`, `openai`), or `openai` with `--base-url` for your gateway |
+| Many models behind one key | `openrouter` |
+| Nothing leaves your network | `ollama`, or `openai` pointed at your own server. Use the biggest model your hardware runs well. |
+| Nothing leaves the box at all | `--offline` (no LLM of any kind) |
+
+### Local or cloud
+
+A local model keeps the report on your machine or network: when the base URL is `localhost` or a loopback or private address (127/8, ::1, 10/8, 172.16/12, 192.168/16, fc00::/7), the report says `LLM: local model at <host>, nothing left your network.` onduty does not resolve host names to decide this, and it does not make the claim when the request would go through a proxy.
+
+The trade-off is quality and speed. On the `oom-took-nginx` scenario, qwen2.5:3b on a 2-CPU VM without a GPU answered in 25 to 35 seconds once loaded, and took over 3 minutes on its first call (loading the model, then reading the prompt). It followed the summary structure and linked the OOM kill to nginx, but in one run it cited evidence that did not exist (the report now flags such citations, in brackets or parentheses) and suggested a cgroup v1 file the evidence did not mention. Bigger models and a GPU should do better; they have not been measured here. Whatever the model writes, the findings and evidence above the summary come from the playbooks, not from the model.
+
+A local model gets 10 minutes per summary, a cloud one 3 (`llm.timeout` or `ONDUTY_LLM_TIMEOUT`, e.g. `15m`, to change it).
+
+`--offline` blocks every LLM, local ones included: it promises that onduty sends nothing over the network, and a call to a model on the same LAN is still a network call. For a local model, leave `--offline` off.
+
+### Configuration
+
+Defaults can live in `~/.config/onduty/config.yaml`; keys always come from the environment, never from the file.
 
 ```yaml
 llm:
-  provider: anthropic
-  model: claude-sonnet-5-5   # or pass --model
+  provider: anthropic        # or openai, ollama, azure, openrouter, gemini, groq
+  model: claude-sonnet-5-5   # required for providers other than anthropic
   max_tokens: 16000
-  base_url: https://api.anthropic.com   # or ANTHROPIC_BASE_URL (gateways/proxies)
+  base_url: https://api.anthropic.com   # default per provider
+  # api_version: 2024-10-21  # azure only
+  # fallback_model: ...      # tried once if the model refuses
+  # timeout: 5m              # default 3m, or 10m for a local model
 mask:
   ips: true      # secrets are always masked; IPs and emails are optional
   emails: true
 ```
 
-Environment overrides: `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_MAX_TOKENS`,
-`ONDUTY_MASK_IPS`, `ONDUTY_MASK_EMAILS`. The API key is read only from
-`ANTHROPIC_API_KEY`, never from the config file.
+Flags beat environment variables, which beat the file: `--provider`, `--model`, `--base-url`; `ONDUTY_LLM_PROVIDER`, `ONDUTY_LLM_MODEL`, `ONDUTY_LLM_BASE_URL`, `ONDUTY_LLM_MAX_TOKENS`, `ONDUTY_LLM_TIMEOUT`, `ONDUTY_MASK_IPS`, `ONDUTY_MASK_EMAILS`. Choosing a different provider with a flag or variable drops the model and base URL the file set for the other one, so `--provider ollama` never sends Ollama a Claude model name or the report to an Anthropic gateway.
+
+| Also | Use it when |
+|---|---|
+| `--no-llm` | Skip the AI for one run |
+| `--offline` | No AI and no network at all |
 
 ## Tested, not promised
 
@@ -386,7 +426,6 @@ onduty leaves nothing else behind: no service, no cache, no state. The only othe
 ## Roadmap
 
 - **Safe fixes:** every fix as a diff, with dry-run, a config snapshot, your approval and automatic rollback.
-- **More LLM providers:** OpenAI-compatible APIs, including local models through Ollama.
 - **Night Watch:** run in the background and send a summary with an Approve button.
 - **Fleet:** many servers over SSH, per-host history and postmortems.
 

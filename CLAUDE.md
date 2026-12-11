@@ -22,10 +22,16 @@ installed, and wins on **trust**.
 5. **Facts first, LLM second.** Deterministic playbooks find evidence; the LLM
    explains, ranks and connects it. Every claim in a report cites the evidence
    (command + output excerpt). No evidence, no claim.
-6. **Works offline-ish.** The LLM is optional and the provider is pluggable.
-   Supported today: Anthropic (default). Planned, not supported yet: any
-   OpenAI-compatible API, and Ollama for fully local use. `--offline` sends
-   nothing off the box.
+6. **Works offline-ish.** The LLM is optional and the provider is pluggable,
+   plain net/http, no SDKs. Supported: Anthropic (default) and any
+   OpenAI-compatible API (`openai`), with presets that only set defaults:
+   `ollama`, `azure`, `openrouter`, `gemini`, `groq`. Every provider gets the
+   same masked prompt, citation check, retries and refusal handling. Each
+   cloud preset reads only its own key variable. A loopback or private base
+   URL makes the report say "LLM: local model at <host>, nothing left your
+   network" (literal addresses and `localhost` only, never through a proxy).
+   `--offline` sends nothing off the box and blocks every LLM, local ones
+   included.
 
 ## Stack
 
@@ -41,7 +47,7 @@ installed, and wins on **trust**.
 cmd/onduty/          main
 internal/collect/    read-only collectors (allow-list enforced here)
 internal/playbook/   YAML playbook loader + evaluator
-internal/llm/        provider interface: anthropic, openai-compat, ollama
+internal/llm/        provider interface: anthropic, openai-compatible + presets
 internal/mask/       secret/PII masking
 internal/report/     terminal + markdown + JSON output
 playbooks/           built-in playbooks (YAML)
