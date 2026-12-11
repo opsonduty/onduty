@@ -246,12 +246,52 @@ func TestCertificateErrorsAreNotRetried(t *testing.T) {
 	}
 }
 
+func noEnv(string) string { return "" }
+
 func TestNewWithoutKey(t *testing.T) {
-	if _, err := New(config.LLM{Provider: "anthropic"}); !errors.Is(err, ErrNoCredentials) {
+	if _, err := New(config.LLM{Provider: "anthropic"}, noEnv); !errors.Is(err, ErrNoCredentials) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := New(config.LLM{Provider: "ollama", APIKey: "x"}); err == nil {
-		t.Fatal("ollama is not implemented yet and should say so")
+	for _, name := range []string{"openai", "azure", "openrouter", "gemini", "groq"} {
+		_, err := New(config.LLM{Provider: name, Model: "m", BaseURL: map[string]string{"azure": "https://r.openai.azure.com"}[name]}, noEnv)
+		if !errors.Is(err, ErrNoCredentials) || !strings.Contains(err.Error(), Presets[name].KeyEnv) {
+			t.Errorf("%s without key: err = %v", name, err)
+		}
+	}
+	// Local and self-hosted servers need no key.
+	if _, err := New(config.LLM{Provider: "ollama", Model: "m"}, noEnv); err != nil {
+		t.Errorf("ollama: %v", err)
+	}
+	if _, err := New(config.LLM{Provider: "openai", Model: "m", BaseURL: "http://10.0.0.5:8000/v1"}, noEnv); err != nil {
+		t.Errorf("self-hosted openai-compatible: %v", err)
+	}
+}
+
+func TestNewNeedsModelAndKnownProvider(t *testing.T) {
+	if _, err := New(config.LLM{Provider: "ollama"}, noEnv); err == nil || !strings.Contains(err.Error(), "needs a model") {
+		t.Errorf("ollama without model: %v", err)
+	}
+	if _, err := New(config.LLM{Provider: "azure", Model: "d"}, func(string) string { return "k" }); err == nil || !strings.Contains(err.Error(), "needs a base URL") {
+		t.Errorf("azure without base URL: %v", err)
+	}
+	if _, err := New(config.LLM{Provider: "bard"}, noEnv); err == nil || !strings.Contains(err.Error(), "anthropic, azure, gemini, groq, ollama, openai, openrouter") {
+		t.Errorf("unknown provider: %v", err)
+	}
+}
+
+// TestKeysStayWithTheirProvider: a key exported for one company is never
+// sent to another.
+func TestKeysStayWithTheirProvider(t *testing.T) {
+	env := map[string]string{"OPENAI_API_KEY": "sk-openai", "ANTHROPIC_API_KEY": "sk-ant"}
+	getenv := func(k string) string { return env[k] }
+	for _, name := range []string{"groq", "gemini", "openrouter"} {
+		if _, err := New(config.LLM{Provider: name, Model: "m"}, getenv); !errors.Is(err, ErrNoCredentials) {
+			t.Errorf("%s used another provider's key: %v", name, err)
+		}
+	}
+	p, err := New(config.LLM{Provider: "ollama", Model: "m"}, getenv)
+	if err != nil || p.(*OpenAI).apiKey != "" {
+		t.Errorf("ollama got a key: %v", err)
 	}
 }
 

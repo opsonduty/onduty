@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/opsonduty/onduty/internal/config"
@@ -13,7 +14,7 @@ import (
 // summarize adds an LLM summary to rep. Any failure leaves the playbook
 // report intact and records why in SummaryNote: the LLM is never required.
 func summarize(ctx context.Context, cfg config.Config, rep *report.Report) {
-	p, err := llm.New(cfg.LLM)
+	p, err := llm.New(cfg.LLM, os.Getenv)
 	if err != nil {
 		rep.SummaryNote = fmt.Sprintf("No LLM summary: %v.", err)
 		return

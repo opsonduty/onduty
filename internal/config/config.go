@@ -20,13 +20,38 @@ type Config struct {
 	Mask Mask `yaml:"mask"`
 }
 
-// LLM selects and tunes the language-model provider.
+// LLM selects and tunes the language-model provider. API keys are not here:
+// the provider reads its own variable (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+// GROQ_API_KEY, ...) from the environment when it is built.
 type LLM struct {
-	Provider  string `yaml:"provider"` // anthropic (default); openai and ollama later
-	Model     string `yaml:"model"`
+	// Provider: anthropic (default), openai (any OpenAI-compatible API),
+	// or a preset of it: ollama, azure, openrouter, gemini, groq.
+	Provider  string `yaml:"provider"`
+	Model     string `yaml:"model"` // default: claude-sonnet-5-5 for anthropic; required for the others
 	MaxTokens int    `yaml:"max_tokens"`
-	APIKey    string `yaml:"-"`        // env only: ANTHROPIC_API_KEY
-	BaseURL   string `yaml:"base_url"` // or ANTHROPIC_BASE_URL; default https://api.anthropic.com
+	// BaseURL: the provider's API root. Default per provider; for anthropic
+	// also ANTHROPIC_BASE_URL (gateways/proxies). ONDUTY_LLM_BASE_URL overrides.
+	BaseURL       string `yaml:"base_url"`
+	APIVersion    string `yaml:"api_version"`    // azure only; default 2024-10-21
+	FallbackModel string `yaml:"fallback_model"` // tried once after a refusal
+	APIKey        string `yaml:"-"`              // never from the file; set only by tests
+}
+
+// SetProvider switches provider. The model, base URL, API version and
+// fallback set for another provider mean nothing to this one and are
+// dropped: --provider ollama must not ask Ollama for claude-sonnet-5-5 or
+// send the report to an Anthropic gateway.
+func (l *LLM) SetProvider(p string) {
+	norm := func(s string) string {
+		if s == "" {
+			return "anthropic"
+		}
+		return s
+	}
+	if norm(p) != norm(l.Provider) {
+		l.Model, l.BaseURL, l.APIVersion, l.FallbackModel = "", "", "", ""
+	}
+	l.Provider = p
 }
 
 // Mask controls which kinds of data are masked before anything is sent to an LLM.
@@ -39,7 +64,7 @@ type Mask struct {
 // Default returns the built-in configuration.
 func Default() Config {
 	return Config{
-		LLM:  LLM{Provider: "anthropic", Model: "claude-sonnet-5-5", MaxTokens: 16000},
+		LLM:  LLM{Provider: "anthropic", MaxTokens: 16000},
 		Mask: Mask{IPs: true, Emails: true},
 	}
 }
@@ -79,7 +104,7 @@ func Load(path string) (Config, error) {
 
 func applyEnv(cfg *Config, getenv func(string) string) {
 	if v := getenv("ONDUTY_LLM_PROVIDER"); v != "" {
-		cfg.LLM.Provider = v
+		cfg.LLM.SetProvider(v)
 	}
 	if v := getenv("ONDUTY_LLM_MODEL"); v != "" {
 		cfg.LLM.Model = v
@@ -93,8 +118,9 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 	if v, err := strconv.ParseBool(getenv("ONDUTY_MASK_EMAILS")); err == nil {
 		cfg.Mask.Emails = v
 	}
-	cfg.LLM.APIKey = getenv("ANTHROPIC_API_KEY")
-	if v := getenv("ANTHROPIC_BASE_URL"); v != "" {
+	if v := getenv("ONDUTY_LLM_BASE_URL"); v != "" {
+		cfg.LLM.BaseURL = v
+	} else if v := getenv("ANTHROPIC_BASE_URL"); v != "" && (cfg.LLM.Provider == "" || cfg.LLM.Provider == "anthropic") {
 		cfg.LLM.BaseURL = v
 	}
 }

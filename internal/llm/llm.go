@@ -19,6 +19,8 @@ import (
 type Provider interface {
 	Name() string
 	Model() string
+	// Endpoint is the URL the masked report is sent to.
+	Endpoint() string
 	// Complete sends one system + user prompt and returns the answer.
 	Complete(ctx context.Context, system, user string) (Completion, error)
 }
@@ -33,22 +35,49 @@ type Completion struct {
 // ErrNoCredentials means the provider is configured but has no API key.
 var ErrNoCredentials = errors.New("no API key")
 
-// New returns the provider selected in cfg.
-func New(cfg config.LLM) (Provider, error) {
-	switch cfg.Provider {
-	case "", "anthropic":
-		if cfg.APIKey == "" {
+// New returns the provider selected in cfg. The API key is read from the
+// environment (getenv), from the one variable that belongs to the provider;
+// cfg.APIKey, when set, wins (tests).
+func New(cfg config.LLM, getenv func(string) string) (Provider, error) {
+	name := cfg.Provider
+	if name == "" {
+		name = "anthropic"
+	}
+	key := cfg.APIKey
+	if name == "anthropic" {
+		if key == "" {
+			key = getenv("ANTHROPIC_API_KEY")
+		}
+		if key == "" {
 			return nil, fmt.Errorf("%w: set ANTHROPIC_API_KEY (or run with --no-llm)", ErrNoCredentials)
 		}
-		a := NewAnthropic(cfg.APIKey, cfg.Model, cfg.MaxTokens)
-		if cfg.BaseURL != "" {
-			a.BaseURL = strings.TrimRight(cfg.BaseURL, "/") + "/v1/messages"
+		a := NewAnthropic(key, cfg.Model, cfg.MaxTokens)
+		a.Fallback = cfg.FallbackModel
+		base := cfg.BaseURL
+		if base == "" {
+			base = getenv("ANTHROPIC_BASE_URL")
+		}
+		if base != "" {
+			a.BaseURL = strings.TrimRight(base, "/") + "/v1/messages"
 		}
 		return a, nil
-	case "openai", "ollama":
-		return nil, fmt.Errorf("llm provider %q is planned but not implemented yet", cfg.Provider)
 	}
-	return nil, fmt.Errorf("unknown llm provider %q (anthropic)", cfg.Provider)
+	p, ok := Presets[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown llm provider %q (%s)", name, strings.Join(ProviderNames(), ", "))
+	}
+	if key == "" && p.KeyEnv != "" {
+		key = getenv(p.KeyEnv)
+	}
+	if key == "" && p.KeyRequired && (cfg.BaseURL == "" || cfg.BaseURL == p.BaseURL || p.Name != "openai") {
+		return nil, fmt.Errorf("%w: set %s (or run with --no-llm)", ErrNoCredentials, p.KeyEnv)
+	}
+	o, err := NewOpenAI(p, cfg.BaseURL, cfg.Model, key, cfg.APIVersion, cfg.MaxTokens)
+	if err != nil {
+		return nil, err
+	}
+	o.Fallback = cfg.FallbackModel
+	return o, nil
 }
 
 // SystemPrompt is the fixed instruction for every provider.
@@ -187,6 +216,9 @@ func Summarize(ctx context.Context, p Provider, r *report.Report, opts config.Ma
 	}
 	text := c.Text
 	note := "Masked before sending: " + pr.MaskReport + "."
+	if where := Locality(p.Endpoint()); where != "" {
+		note = where + " " + note
+	}
 	if c.Note != "" {
 		note += " " + c.Note
 	}

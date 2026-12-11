@@ -55,7 +55,7 @@ func newDiagnoseCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&o.noLLM, "no-llm", false, "do not call an LLM; report from playbooks only")
 	cmd.Flags().BoolVar(&o.offline, "offline", false, "send nothing off the box: skip DNS queries to the nameservers; implies --no-llm")
-	cmd.Flags().StringVar(&o.model, "model", "", "LLM model to use (default from config, else claude-sonnet-5-5)")
+	cmd.Flags().StringVar(&o.model, "model", "", "LLM model to use (default from config; for anthropic claude-sonnet-5-5, required for other providers)")
 	cmd.Flags().StringVarP(&o.format, "format", "f", "terminal", "output format: terminal, markdown, json")
 	cmd.Flags().StringVarP(&o.output, "output", "o", "", "write the report to this file instead of stdout")
 	return cmd

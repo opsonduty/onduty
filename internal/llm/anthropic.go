@@ -1,16 +1,11 @@
 package llm
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -44,7 +39,8 @@ type Anthropic struct {
 	apiKey     string
 	model      string
 	maxTokens  int
-	BaseURL    string // for tests
+	BaseURL    string // full Messages URL; a gateway or a test server
+	Fallback   string // model to try once after a refusal; default from fallbackModel
 	HTTP       *http.Client
 	MaxRetries int
 	Sleep      func(ctx context.Context, d time.Duration) error
@@ -70,6 +66,9 @@ func (a *Anthropic) Name() string { return "anthropic" }
 
 // Model implements Provider.
 func (a *Anthropic) Model() string { return a.model }
+
+// Endpoint implements Provider.
+func (a *Anthropic) Endpoint() string { return a.BaseURL }
 
 type msgRequest struct {
 	Model        string        `json:"model"`
@@ -101,40 +100,6 @@ type msgResponse struct {
 	} `json:"stop_details"`
 }
 
-type apiErrorBody struct {
-	Error struct {
-		Type    string `json:"type"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-// APIError is a non-2xx answer from the API.
-type APIError struct {
-	Status  int
-	Type    string
-	Message string
-}
-
-func (e *APIError) Error() string {
-	switch e.Status {
-	case 401:
-		return "anthropic: invalid API key (check ANTHROPIC_API_KEY)"
-	case 403:
-		return "anthropic: this API key may not use this model"
-	case 404:
-		return "anthropic: model not found (check --model / llm.model)"
-	case 429:
-		return "anthropic: rate limited, try again shortly"
-	case 529:
-		return "anthropic: API overloaded, try again shortly"
-	}
-	return fmt.Sprintf("anthropic: HTTP %d %s: %s", e.Status, e.Type, e.Message)
-}
-
-func retryable(status int) bool {
-	return status == 429 || status == 529 || status >= 500
-}
-
 // Complete implements Provider. A refusal is retried once on the fallback model.
 func (a *Anthropic) Complete(ctx context.Context, system, user string) (Completion, error) {
 	resp, err := a.call(ctx, a.model, system, user)
@@ -144,8 +109,11 @@ func (a *Anthropic) Complete(ctx context.Context, system, user string) (Completi
 	note := ""
 	if resp.StopReason == "refusal" {
 		category := refusalCategory(resp)
-		fb, ok := fallbackModel[a.model]
-		if !ok {
+		fb := a.Fallback
+		if fb == "" {
+			fb = fallbackModel[a.model]
+		}
+		if fb == "" {
 			return Completion{}, fmt.Errorf("%s declined to summarize (%s) and has no fallback model; the playbook findings are unaffected", a.model, category)
 		}
 		if resp, err = a.call(ctx, fb, system, user); err != nil {
@@ -201,80 +169,22 @@ func (a *Anthropic) call(ctx context.Context, model, system, user string) (*msgR
 	if err != nil {
 		return nil, err
 	}
-	var lastErr error
-	for attempt := 0; attempt <= a.MaxRetries; attempt++ {
-		resp, wait, err := a.once(ctx, body)
-		if err == nil {
-			return resp, nil
-		}
-		lastErr = err
-		var apiErr *APIError
-		transient := errors.As(err, &apiErr) && retryable(apiErr.Status) ||
-			!errors.As(err, &apiErr) && ctx.Err() == nil && !isCertError(err) // network error
-		if !transient || attempt == a.MaxRetries {
-			break
-		}
-		if wait == 0 {
-			wait = time.Duration(1<<attempt) * time.Second
-		}
-		if err := a.Sleep(ctx, min(wait, 20*time.Second)); err != nil {
-			return nil, err
-		}
-	}
-	return nil, lastErr
-}
-
-func (a *Anthropic) once(ctx context.Context, body []byte) (*msgResponse, time.Duration, error) {
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.BaseURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, 0, err
-	}
-	hreq.Header.Set("x-api-key", a.apiKey)
-	hreq.Header.Set("anthropic-version", anthropicVersion)
-	hreq.Header.Set("content-type", "application/json")
-	hreq.Header.Set("user-agent", "onduty")
-
-	hresp, err := a.HTTP.Do(hreq)
-	if err != nil {
-		return nil, 0, fmt.Errorf("anthropic: %w", err)
-	}
-	defer hresp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(hresp.Body, 8<<20))
-	if err != nil {
-		return nil, 0, fmt.Errorf("anthropic: reading response: %w", err)
-	}
-	if hresp.StatusCode/100 != 2 {
-		var eb apiErrorBody
-		_ = json.Unmarshal(raw, &eb)
-		var wait time.Duration
-		if s, err := strconv.Atoi(hresp.Header.Get("retry-after")); err == nil && s > 0 {
-			wait = time.Duration(s) * time.Second
-		}
-		return nil, wait, &APIError{Status: hresp.StatusCode, Type: eb.Error.Type, Message: eb.Error.Message}
-	}
+	hdr := http.Header{}
+	hdr.Set("x-api-key", a.apiKey)
+	hdr.Set("anthropic-version", anthropicVersion)
 	var mr msgResponse
-	if err := json.Unmarshal(raw, &mr); err != nil {
-		return nil, 0, fmt.Errorf("anthropic: bad response JSON: %w", err)
+	err = withRetry(ctx, a.MaxRetries, a.Sleep, func() (time.Duration, error) {
+		raw, wait, err := postJSON(ctx, a.HTTP, a.BaseURL, hdr, body, "anthropic", "ANTHROPIC_API_KEY")
+		if err != nil {
+			return wait, err
+		}
+		if err := json.Unmarshal(raw, &mr); err != nil {
+			return 0, fmt.Errorf("anthropic: bad response JSON: %w", err)
+		}
+		return 0, nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return &mr, 0, nil
-}
-
-// isCertError reports TLS certificate failures: retrying cannot fix them.
-func isCertError(err error) bool {
-	var verr *tls.CertificateVerificationError
-	var uerr x509.UnknownAuthorityError
-	var herr x509.HostnameError
-	var cerr x509.CertificateInvalidError
-	return errors.As(err, &verr) || errors.As(err, &uerr) || errors.As(err, &herr) || errors.As(err, &cerr)
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
+	return &mr, nil
 }
