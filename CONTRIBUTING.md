@@ -49,6 +49,7 @@ AS_USER=nobody bench/matrix.sh     # onduty as a non-root user
 SCEN_DIR=bench/blind bench/matrix.sh   # the blind holdout set
 KEEP=1 bench/run.sh nginx-crashed  # keep the container to look inside
 FORCE=1 bench/run.sh               # run even if the host disk is nearly full
+PRUNE_BUILD_CACHE=1 bench/matrix.sh  # clear Docker's build cache after each distro
 bench/test-setup-retry.sh          # self-tests of the harness
 bench/test-diskguard.sh
 ```
@@ -57,6 +58,14 @@ The bench stops before it starts if the disk Docker uses is more than 80%
 full or has less than 8G free: its images and containers fill the same disk,
 and a filling host disk shows up as disk-filling findings in every scenario.
 It prints the cleanup commands.
+
+`bench/matrix.sh` removes each distro's `onduty-bench` images when that
+distro is done (`KEEP_IMAGES=1` keeps them). Their build cache stays: about
+6.5G once all four distros are cached, which makes later runs fast. On a
+small disk, `PRUNE_BUILD_CACHE=1` also runs `docker builder prune -af` after
+each distro. It is off by default because it clears the whole build cache of
+that Docker host, other projects' included, and the next run rebuilds every
+image from scratch.
 
 Runs are parallel-safe: each gets its own container names and output
 directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest). The

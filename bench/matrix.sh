@@ -7,11 +7,16 @@
 #   SCEN_DIR=bench/blind bench/matrix.sh    # another scenario set
 #   FORCE=1 bench/matrix.sh                 # run even if the host disk is nearly full
 #   KEEP_IMAGES=1 bench/matrix.sh           # keep each distro's scenario images
+#   PRUNE_BUILD_CACHE=1 bench/matrix.sh     # also clear Docker's build cache after
+#                                           # each distro (ALL of it, every project's)
 #
 # After each distro, its onduty-bench images (onduty-bench/*:<distro tag>)
 # are removed: a full matrix keeps one distro's images on disk at a time,
 # so it stays under the disk guard. An image another run still uses is left
-# alone (docker rmi refuses it).
+# alone (docker rmi refuses it). Removing an image does not free its build
+# cache (about 6.5G for all four distros): PRUNE_BUILD_CACHE=1 clears it
+# with `docker builder prune -af`, which also clears other projects' cache on
+# this Docker host, so it is off by default.
 #
 # Parallel-safe like run.sh: one RUN_ID and one output dir for all distros.
 set -uo pipefail
@@ -43,6 +48,9 @@ for d in "${distros[@]}"; do
     tag="$(echo "$d" | tr ':/' '--')"
     docker images --format '{{.Repository}}:{{.Tag}}' --filter "reference=onduty-bench/*:$tag" \
       | xargs -r docker rmi >/dev/null 2>&1
+  fi
+  if [ "${PRUNE_BUILD_CACHE:-0}" = 1 ]; then
+    docker builder prune -af >/dev/null 2>&1 || echo "$d: docker builder prune failed" >&2
   fi
 done
 
