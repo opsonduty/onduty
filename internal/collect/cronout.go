@@ -59,9 +59,65 @@ func cronExpand(cmd string, vars map[string]string) string {
 	return cmd
 }
 
+// Commands that write a backup or dump file named in their arguments. An
+// archive path given to anything else (rm, find -delete, ls, a checksum)
+// is read or removed, not written: a cleanup job is not a backup.
+var archiveWriters = map[string]bool{
+	"tar": true, "bsdtar": true, "zip": true, "7z": true, "7za": true, "rar": true,
+	"mysqldump": true, "mariadb-dump": true, "mysqlpump": true, "pg_dump": true, "pg_dumpall": true, "pg_basebackup": true,
+	"mongodump": true, "redis-cli": true, "sqlite3": true, "xtrabackup": true, "mariabackup": true,
+	"gzip": true, "bzip2": true, "xz": true, "zstd": true, "dd": true, "qemu-img": true,
+	// copies: only the destination (the last argument) is written
+	"cp": true, "rsync": true, "mv": true, "scp": true, "install": true,
+}
+
+// Words that run the next command: sudo -u x tar ..., nice -n 10 pg_dump ...
+var cmdPrefixes = map[string]bool{"sudo": true, "nice": true, "ionice": true, "env": true, "timeout": true, "nohup": true, "chronic": true, "cronic": true, "flock": true, "time": true, "exec": true}
+
+// Options of the prefixes that take a value (sudo -u x, nice -n 10).
+var prefixOptArgs = map[string]map[string]bool{
+	"sudo": {"-u": true, "-g": true}, "nice": {"-n": true}, "ionice": {"-c": true, "-n": true},
+	"flock": {"-w": true, "-E": true}, "timeout": {"-s": true, "-k": true},
+}
+
+// segmentCommand returns the command a pipeline segment runs and its
+// arguments, past prefixes such as sudo -u x, nice -n 10, flock -n /lock,
+// timeout 3600.
+func segmentCommand(words []string) (string, []string) {
+	prefix, optArg, positional := "", false, false
+	for i, raw := range words {
+		w := strings.Trim(raw, `"'()`)
+		switch {
+		case w == "":
+			continue
+		case optArg:
+			optArg = false
+			continue
+		case strings.HasPrefix(w, "-"):
+			optArg = prefixOptArgs[prefix][w]
+			continue
+		case strings.Contains(w, "=") && !strings.HasPrefix(w, "/"):
+			continue // VAR=value
+		case positional:
+			positional = false // flock's lock file, timeout's duration
+			continue
+		}
+		b := path.Base(w)
+		if cmdPrefixes[b] {
+			prefix, positional = b, b == "flock" || b == "timeout"
+			continue
+		}
+		return b, words[i+1:]
+	}
+	return "", nil
+}
+
+var segmentSplitRe = regexp.MustCompile(`\|\||&&|[;|&]`)
+
 // cronTargets returns the absolute files an expanded command writes to:
-// its stdout redirections, in order, and the arguments that look like
-// backup or dump files (tar czf /backup/x.tgz, pg_dump -f /x.dump).
+// its stdout redirections, in order, and the backup or dump files that a
+// writing command is given (tar czf /backup/x.tgz, pg_dump -f /x.dump,
+// cp x /backup/y.tar.gz, dd of=/backup/disk.img).
 func cronTargets(exp string) (redirects, archives []string) {
 	for _, m := range cronOutRe.FindAllStringSubmatch(exp, -1) {
 		t := strings.Trim(m[1], `"'`)
@@ -69,13 +125,27 @@ func cronTargets(exp string) (redirects, archives []string) {
 			redirects = append(redirects, path.Clean(t))
 		}
 	}
-	for _, tok := range strings.Fields(exp) {
-		if _, v, ok := strings.Cut(tok, "="); ok && strings.HasPrefix(tok, "-") {
-			tok = v // --file=/backup/x.dump, --result-file=...
+	for _, seg := range segmentSplitRe.Split(exp, -1) {
+		// Redirections are counted above; drop them from the arguments.
+		seg = cronOutRe.ReplaceAllString(seg, " ")
+		cmd, args := segmentCommand(strings.Fields(seg))
+		if !archiveWriters[cmd] {
+			continue
 		}
-		tok = strings.Trim(tok, `"';()`)
-		if strings.HasPrefix(tok, "/") && archiveRe.MatchString(tok) && !strings.HasPrefix(tok, "/dev/") {
-			archives = append(archives, path.Clean(tok))
+		if cmd == "cp" || cmd == "rsync" || cmd == "mv" || cmd == "scp" || cmd == "install" {
+			if len(args) == 0 {
+				continue
+			}
+			args = args[len(args)-1:]
+		}
+		for _, tok := range args {
+			if k, v, ok := strings.Cut(tok, "="); ok && (strings.HasPrefix(k, "-") || k == "of") {
+				tok = v // --file=/backup/x.dump, --result-file=..., dd of=...
+			}
+			tok = strings.Trim(tok, `"';()`)
+			if strings.HasPrefix(tok, "/") && archiveRe.MatchString(tok) && !strings.HasPrefix(tok, "/dev/") {
+				archives = append(archives, path.Clean(tok))
+			}
 		}
 	}
 	return

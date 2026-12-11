@@ -4,6 +4,7 @@
 #   the newest from last night; its error log is written only on failure
 #   and was last touched 40 days ago
 # - a weekly archive whose newest file is 4 days old (it runs on Sundays)
+# - jobs that checksum or remove old backups: they do not write them
 # - a Redis snapshot being written right now: small, but in progress
 # - an hourly job logging to syslog (logger -t) that failed 3 days ago and
 #   has been fine since
@@ -24,6 +25,8 @@ MAILTO=root
 30 2 * * * root /usr/local/bin/nightly-dump.sh
 0 4 * * 0 root tar czf /srv/archive/www-$(date +\%G-\%V).tar.gz /var/www >/dev/null 2>&1
 */15 * * * * root redis-cli --rdb /var/backups/redis/dump-$(date +\%H\%M).rdb >/dev/null 2>&1
+45 2 * * * root sha256sum /var/backups/sql/app-$(date +\%F).sql.gz > /var/backups/sql/SHA256SUMS
+15 5 * * * root rm -f /var/backups/sql/app-$(date -d '30 days ago' +\%F).sql.gz
 40 * * * * root /usr/local/bin/cache-warm.sh 2>&1 | logger -t cache-warm
 0 7 * * * root /usr/local/bin/disk-report.sh
 C
@@ -34,6 +37,8 @@ for d in 6 5 4 3 2 1; do
   head -c $((900000 - d * 5000)) /dev/urandom | gzip > "$f"
   touch -d "$(date -d "$d days ago" +%F) 02:31" "$f"
 done
+y=/var/backups/sql/app-$(date -d '1 day ago' +%F).sql.gz
+sha256sum "$y" > /var/backups/sql/SHA256SUMS; touch -d "$(date -d '1 day ago' +%F) 02:45" /var/backups/sql/SHA256SUMS
 echo "$(date -d '40 days ago') dump failed" > /var/log/nightly-dump-errors.log
 touch -d '40 days ago' /var/log/nightly-dump-errors.log
 for w in 2 1; do

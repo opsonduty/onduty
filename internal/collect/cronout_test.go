@@ -13,7 +13,7 @@ import (
 func TestCronExpandAndTargets(t *testing.T) {
 	exp := cronExpand(`pg_dump shop | gzip > /var/backups/pg/shop-$(date +\%F).sql.gz 2>/dev/null`, nil)
 	r, a := cronTargets(exp)
-	if !reflect.DeepEqual(r, []string{"/var/backups/pg/shop-*.sql.gz"}) || !reflect.DeepEqual(a, []string{"/var/backups/pg/shop-*.sql.gz"}) {
+	if !reflect.DeepEqual(r, []string{"/var/backups/pg/shop-*.sql.gz"}) || len(a) != 0 {
 		t.Errorf("redirects %v archives %v (from %q)", r, a, exp)
 	}
 	r, a = cronTargets(cronExpand(`tar czf "$DEST/www-`+"`date +%F`"+`.tgz" -C /var/www . >> /var/log/www.log 2>&1`, map[string]string{"DEST": "/srv/backup"}))
@@ -23,6 +23,23 @@ func TestCronExpandAndTargets(t *testing.T) {
 	_, a = cronTargets(cronExpand(`mysqldump --result-file=/backup/db.sql app`, nil))
 	if !reflect.DeepEqual(a, []string{"/backup/db.sql"}) {
 		t.Errorf("--result-file: %v", a)
+	}
+	// Only a command that writes the file counts: a cleanup job removing
+	// old backups, or a checksum of one, is not a backup.
+	for cmd, want := range map[string][]string{
+		`rm -f /var/backups/db-*.sql.gz`:                                     nil,
+		`find /var/backups -name db-*.sql.gz -mtime +7 -delete`:              nil,
+		`sha256sum /backup/site.tgz > /backup/site.tgz.sha256`:               nil,
+		`cp /var/lib/app/state.db /backup/state.bak`:                         {"/backup/state.bak"},
+		`rsync -a /backup/site.tgz /mnt/offsite/`:                            nil,
+		`sudo -u postgres pg_dump -Fc -f /backup/shop.dump shop`:             {"/backup/shop.dump"},
+		`nice -n 19 ionice -c 3 tar czf /backup/www.tgz /var/www`:            {"/backup/www.tgz"},
+		`flock -n /var/lock/b.lock timeout 3600 tar czf /backup/x.tar.gz /x`: {"/backup/x.tar.gz"},
+		`dd if=/dev/vda of=/backup/disk.img bs=4M`:                           {"/backup/disk.img"},
+	} {
+		if _, a := cronTargets(cronExpand(cmd, nil)); !reflect.DeepEqual(a, want) {
+			t.Errorf("%s: archives %v, want %v", cmd, a, want)
+		}
 	}
 	if got := cronTags(`/x.sh 2>&1 | logger -p local0.info -t sync-invoices`); !reflect.DeepEqual(got, []string{"sync-invoices"}) {
 		t.Errorf("tags: %v", got)
