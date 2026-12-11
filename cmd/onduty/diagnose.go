@@ -65,7 +65,7 @@ func newDiagnoseCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.noLLM, "no-llm", false, "do not call an LLM; report from playbooks only")
-	cmd.Flags().BoolVar(&o.offline, "offline", false, "send nothing off the box: skip DNS queries to the nameservers; implies --no-llm")
+	cmd.Flags().BoolVar(&o.offline, "offline", false, "send nothing off the box: skip DNS queries to the nameservers; implies --no-llm, even for a local model")
 	cmd.Flags().StringVar(&o.provider, "provider", "", "LLM provider: anthropic (default), openai, ollama, azure, openrouter, gemini, groq")
 	cmd.Flags().StringVar(&o.baseURL, "base-url", "", "LLM API base URL (default per provider; e.g. http://10.0.0.5:8000/v1 for a self-hosted server)")
 	cmd.Flags().StringVar(&o.model, "model", "", "LLM model to use (default from config; for anthropic claude-sonnet-5-5, required for other providers)")

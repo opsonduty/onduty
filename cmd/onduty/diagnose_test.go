@@ -162,7 +162,14 @@ func TestProviderFlags(t *testing.T) {
 	if out := run("--provider", "ollama", "--base-url", srv.URL+"/v1"); !strings.Contains(out, "needs a model") {
 		t.Fatalf("expected a 'needs a model' note:\n%s", out)
 	}
-	run("--provider", "ollama", "--base-url", srv.URL+"/v1", "--model", "qwen2.5:3b")
+	out := run("--provider", "ollama", "--base-url", srv.URL+"/v1", "--model", "qwen2.5:3b")
+	if !strings.Contains(out, "LLM: local model at "+strings.TrimPrefix(srv.URL, "http://")+", nothing left your network.") {
+		t.Errorf("no local-model line in the report:\n%s", out)
+	}
+	// --offline blocks a local model too.
+	if out := run("--provider", "ollama", "--base-url", srv.URL+"/v1", "--model", "qwen2.5:3b", "--offline"); !strings.Contains(out, "--offline implies --no-llm") {
+		t.Errorf("--offline did not block the local model:\n%s", out)
+	}
 	if len(paths) != 1 || paths[0] != "/v1/chat/completions" || models[0] != "qwen2.5:3b" {
 		t.Fatalf("paths %v models %v", paths, models)
 	}
