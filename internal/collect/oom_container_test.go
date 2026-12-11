@@ -220,3 +220,48 @@ func TestOOMContainerNotCountedTwice(t *testing.T) {
 		t.Errorf("container A has %d records, want 1", n)
 	}
 }
+
+// TestOOMBriefEvidence: the terminal and markdown reports show only the
+// "Killed process" lines (timestamp, pid, name, anon-rss) and the short
+// container id; the full kernel lines stay in Excerpt for JSON.
+func TestOOMBriefEvidence(t *testing.T) {
+	f := collectOOMKills(context.Background(), testEnv(t, map[string]string{"/proc/sys/kernel/hostname": "vm01\n"},
+		fakeRunner{journalK: {Stdout: oomLog}}))
+	var ctr, host *Evidence
+	for i, r := range f.Records {
+		switch {
+		case r.Fields["container"] == "67eec02770f7":
+			ctr = &f.Records[i].Evidence[0]
+		case r.Fields["process"] == "java" && r.Fields["in_container"] == false:
+			host = &f.Records[i].Evidence[0]
+		}
+	}
+	if ctr == nil || host == nil {
+		t.Fatalf("records: %+v", f.Records)
+	}
+	if !strings.Contains(ctr.Excerpt, "oom-kill:constraint=CONSTRAINT_MEMCG") || !strings.Contains(ctr.Excerpt, ctrA) {
+		t.Errorf("excerpt must keep the full kernel lines: %q", ctr.Excerpt)
+	}
+	want := "container 67eec02770f7\n2026-12-10T21:03:00+00:00 Killed process 869700 (nginx), anon-rss:1308kB"
+	if ctr.Brief != want {
+		t.Errorf("container brief:\n%s\nwant:\n%s", ctr.Brief, want)
+	}
+	if strings.Contains(ctr.Brief, ctrA) || strings.Contains(ctr.Brief, "total-vm") {
+		t.Errorf("brief has the long parts: %q", ctr.Brief)
+	}
+	if host.Brief != "2026-12-10T21:02:00+00:00 Killed process 1200 (java), anon-rss:3145728kB" {
+		t.Errorf("host brief: %q", host.Brief)
+	}
+}
+
+func TestBriefOOMLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"[Thu Dec 10 10:05:00 2026] Killed process 77 (php-fpm) total-vm:524288kB, anon-rss:262144kB, file-rss:0kB": "[Thu Dec 10 10:05:00 2026] Killed process 77 (php-fpm), anon-rss:262144kB",
+		"Out of memory: Killed process 5 (x) total-vm:1kB":                                                          "Killed process 5 (x)",
+		"no kill here": "no kill here",
+	} {
+		if got := briefOOMLine(in); got != want {
+			t.Errorf("briefOOMLine(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

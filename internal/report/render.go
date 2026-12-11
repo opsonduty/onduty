@@ -79,7 +79,7 @@ func markdown(r *Report) string {
 			} else {
 				fmt.Fprintf(&b, "- **[%s]** `%s`\n\n  ```\n", e.ID, e.Source)
 			}
-			for _, l := range strings.Split(strings.TrimRight(e.Excerpt, "\n"), "\n") {
+			for _, l := range strings.Split(strings.TrimRight(e.shown(), "\n"), "\n") {
 				fmt.Fprintf(&b, "  %s\n", l)
 			}
 			b.WriteString("  ```\n\n")
@@ -160,7 +160,7 @@ func terminal(r *Report, color bool) string {
 			if sameSource(f.Evidence, j) {
 				src = "(same command)"
 			}
-			fmt.Fprintf(&b, "   [%s] %s%s%s\n%s%s%s\n", e.ID, p.dim, src, p.reset, p.dim, indent(strings.TrimRight(e.Excerpt, "\n"), "        "), p.reset)
+			fmt.Fprintf(&b, "   [%s] %s%s%s\n%s%s%s\n", e.ID, p.dim, src, p.reset, p.dim, indent(strings.TrimRight(e.shown(), "\n"), "        "), p.reset)
 		}
 		b.WriteString("\n")
 	}

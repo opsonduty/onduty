@@ -20,6 +20,11 @@ import (
 type Evidence struct {
 	Source  string `json:"source"`  // "$ journalctl -k ..." or a file path
 	Excerpt string `json:"excerpt"` // verbatim (possibly trimmed) output
+	// Brief, when set, is what the terminal and markdown reports show
+	// instead of Excerpt: a shorter form of the same lines (the OOM
+	// killer's kernel lines are hundreds of characters long). JSON and the
+	// LLM prompt keep the full Excerpt.
+	Brief string `json:"brief,omitempty"`
 }
 
 // Record is one observation (a mount, a process, a certificate...).

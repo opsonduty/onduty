@@ -57,7 +57,7 @@ func sanitized(r *Report) *Report {
 		f.Details, f.NextSteps = cleanAll(f.Details), cleanAll(f.NextSteps)
 		ev := make([]Evidence, len(f.Evidence))
 		for j, e := range f.Evidence {
-			ev[j] = Evidence{ID: e.ID, Source: cleanText(e.Source), Excerpt: cleanText(e.Excerpt)}
+			ev[j] = Evidence{ID: e.ID, Source: cleanText(e.Source), Excerpt: cleanText(e.Excerpt), Brief: cleanText(e.Brief)}
 		}
 		f.Evidence = ev
 		c.Findings[i] = f

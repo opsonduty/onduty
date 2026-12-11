@@ -206,3 +206,39 @@ func TestSameCommandShownOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestBriefEvidence: terminal and markdown show an evidence's brief form
+// (the OOM killer's "Killed process" line and the short container id), JSON
+// keeps the full kernel lines and has no brief.
+func TestBriefEvidence(t *testing.T) {
+	full := "2026-12-10T21:03:00+00:00 vm01 kernel: oom-kill:constraint=CONSTRAINT_MEMCG,oom_memcg=/system.slice/docker-67eec02770f7aaaa.scope\n" +
+		"2026-12-10T21:03:00+00:00 vm01 kernel: Memory cgroup out of memory: Killed process 869700 (nginx) total-vm:10660kB, anon-rss:1308kB"
+	brief := "container 67eec02770f7\n2026-12-10T21:03:00+00:00 Killed process 869700 (nginx), anon-rss:1308kB"
+	r := Build("v", time.Now(), collect.Facts{}, 1, []*playbook.Finding{{
+		ID: "oom-kill-container", Title: "t", Severity: playbook.Warning, Summary: "s",
+		Evidence: []collect.Evidence{{Source: "journalctl -k", Excerpt: full, Brief: brief}},
+	}})
+	for _, f := range []Format{Terminal, Markdown} {
+		var b bytes.Buffer
+		if err := Render(&b, r, f, false); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.String(), "Killed process 869700 (nginx), anon-rss:1308kB") || !strings.Contains(b.String(), "container 67eec02770f7") {
+			t.Errorf("%s: brief not shown:\n%s", f, b.String())
+		}
+		if strings.Contains(b.String(), "oom-kill:constraint") || strings.Contains(b.String(), "total-vm") {
+			t.Errorf("%s: full kernel lines shown:\n%s", f, b.String())
+		}
+	}
+	var b bytes.Buffer
+	if err := Render(&b, r, JSON, false); err != nil {
+		t.Fatal(err)
+	}
+	var got Report
+	if err := json.Unmarshal(b.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if e := got.Findings[0].Evidence[0]; e.Excerpt != full || strings.Contains(b.String(), "brief") {
+		t.Errorf("JSON must keep the full lines and no brief: %s", b.String())
+	}
+}

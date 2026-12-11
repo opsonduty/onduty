@@ -57,11 +57,12 @@ func collectMemory(_ context.Context, env *Env) *Fact {
 // of"), not the one the task was in: when the whole machine ran out
 // (global_oom, no oom_memcg) a process in a container is the host's problem.
 var (
-	oomKilledRe = regexp.MustCompile(`Killed process (\d+) \(([^)]+)\)`)
-	oomHeaderRe = regexp.MustCompile(`(?i)(memory cgroup )?out of memory: Kill process (\d+) \(`)
-	oomInfoRe   = regexp.MustCompile(`oom-kill:(\S+)`)
-	oomTaskInRe = regexp.MustCompile(`Task in (\S+) killed as a result of limit of (\S+)`)
-	oomGroupRe  = regexp.MustCompile(`Tasks in (\S+) are going to be killed due to memory\.oom\.group`)
+	oomKilledRe  = regexp.MustCompile(`Killed process (\d+) \(([^)]+)\)`)
+	oomHeaderRe  = regexp.MustCompile(`(?i)(memory cgroup )?out of memory: Kill process (\d+) \(`)
+	oomInfoRe    = regexp.MustCompile(`oom-kill:(\S+)`)
+	oomTaskInRe  = regexp.MustCompile(`Task in (\S+) killed as a result of limit of (\S+)`)
+	oomAnonRSSRe = regexp.MustCompile(`anon-rss:\d+\s?[kKMG]?B`)
+	oomGroupRe   = regexp.MustCompile(`Tasks in (\S+) are going to be killed due to memory\.oom\.group`)
 	// A container's cgroup: docker-<id>.scope (systemd driver), /docker/<id>
 	// (cgroupfs), and the same id under podman (libpod-), containerd and CRI-O.
 	containerCgRe = regexp.MustCompile(`(?:^|/)(docker|libpod|cri-containerd|crio)?-?([0-9a-f]{64})(?:\.scope)?(?:/|$)`)
@@ -131,6 +132,36 @@ func parseOOMLines(log string) []oomEvent {
 			delete(infoOf, m[1])
 			out = append(out, oomEvent{pid: m[1], process: m[2], line: strings.TrimSpace(l), info: info, memcg: mc, cgroup: cg, cut: mc && !ok && hasInfo && !seen})
 		}
+	}
+	return out
+}
+
+// briefOOMLine shortens a kernel "Killed process" line for the terminal
+// and markdown reports: its timestamp, "Killed process <pid> (<name>)" and
+// the process's anon-rss, without the hostname, the memory counters nobody
+// reads and the oom_score_adj. The JSON report keeps the full line.
+func briefOOMLine(l string) string {
+	loc := oomKilledRe.FindStringIndex(l)
+	if loc == nil {
+		return l
+	}
+	out := l[loc[0]:loc[1]]
+	if m := oomAnonRSSRe.FindString(l[loc[1]:]); m != "" {
+		out += ", " + m
+	}
+	ts := ""
+	switch {
+	case strings.HasPrefix(l, "["): // dmesg -T: [Thu Dec 10 10:05:00 2026]
+		if i := strings.Index(l, "]"); i > 0 && i < loc[0] {
+			ts = l[:i+1]
+		}
+	case l != "" && l[0] >= '0' && l[0] <= '9': // journalctl -o short-iso
+		if i := strings.IndexByte(l, ' '); i > 0 && i < loc[0] {
+			ts = l[:i]
+		}
+	}
+	if ts != "" {
+		out = ts + " " + out
 	}
 	return out
 }
@@ -326,16 +357,23 @@ func collectOOMKills(ctx context.Context, env *Env) *Fact {
 				"cgroup_limit": last.memcg, "processes": last.process,
 			}
 			ctrs.fields(ctx, last.cgroup, fields)
-			var lines []string
+			var lines, brief []string
 			if k.container == "" {
 				for _, e := range evs[max(0, len(evs)-3):] {
 					lines = append(lines, e.line)
+					brief = append(brief, briefOOMLine(e.line))
 				}
 			} else {
 				inKernel[k.container] = true
 				fields["process"], fields["processes"], lines = containerKills(evs)
+				brief = append(brief, "container "+k.container[:12])
+				for _, l := range lines {
+					if oomKilledRe.MatchString(l) {
+						brief = append(brief, briefOOMLine(l))
+					}
+				}
 			}
-			f.add(fields, Evidence{Source: res.Cmd + "  | grep 'Killed process'", Excerpt: strings.Join(lines, "\n")})
+			f.add(fields, Evidence{Source: res.Cmd + "  | grep 'Killed process'", Excerpt: strings.Join(lines, "\n"), Brief: strings.Join(brief, "\n")})
 		}
 	}
 

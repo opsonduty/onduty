@@ -16,6 +16,17 @@ type Evidence struct {
 	ID      string `json:"id"`
 	Source  string `json:"source"`
 	Excerpt string `json:"excerpt"`
+	// Brief is the short form the terminal and markdown reports show
+	// (see collect.Evidence.Brief); JSON keeps only the full Excerpt.
+	Brief string `json:"-"`
+}
+
+// shown is the excerpt as a human report prints it.
+func (e Evidence) shown() string {
+	if e.Brief != "" {
+		return e.Brief
+	}
+	return e.Excerpt
 }
 
 // Finding is a playbook finding with numbered evidence.
@@ -100,7 +111,7 @@ func Build(version string, now time.Time, facts collect.Facts, nPlaybooks int, f
 		}
 		for _, e := range pf.Evidence {
 			n++
-			f.Evidence = append(f.Evidence, Evidence{ID: fmt.Sprintf("E%d", n), Source: e.Source, Excerpt: e.Excerpt})
+			f.Evidence = append(f.Evidence, Evidence{ID: fmt.Sprintf("E%d", n), Source: e.Source, Excerpt: e.Excerpt, Brief: e.Brief})
 		}
 		r.Findings = append(r.Findings, f)
 	}
