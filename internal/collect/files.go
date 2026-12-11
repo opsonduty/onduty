@@ -25,7 +25,20 @@ var readPrefixes = []string{"/proc", "/sys/fs/cgroup", "/etc", "/var/log", "/usr
 	"/var/spool/cron",
 	// package-manager state: an interrupted dpkg, dnf/yum lock pid files
 	"/var/lib/dpkg/updates", "/var/lib/dnf/rpmdb_lock.pid", "/var/cache/dnf/metadata_lock.pid", "/var/cache/dnf/download_lock.pid", "/run/yum.pid", "/var/run/yum.pid",
+	// local mailboxes, where cron mails job output nobody reads. Only
+	// cron's own messages are parsed (see cronMailboxes); other mail is
+	// skipped unread and never quoted.
+	"/var/mail", "/var/spool/mail",
 }
+
+// Where the scripts cron jobs run may live. ReadScript reads only the
+// script a crontab names, only if it is a "#!" script, to find the files
+// it writes; none of its text is ever quoted in a report (scripts can hold
+// passwords).
+var scriptPrefixes = []string{"/usr/local", "/opt", "/srv", "/root", "/home", "/etc", "/usr/share", "/usr/lib", "/var/lib"}
+
+// maxScript is the most of a script ReadScript reads.
+const maxScript = 64 << 10
 
 // Extra paths collectors may stat (existence checks only, never read).
 var statPrefixes = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/libexec"}
@@ -184,6 +197,56 @@ func (r *FileReader) ReadDir(p string) ([]fs.DirEntry, error) {
 	ents, err := os.ReadDir(real)
 	r.Vis.deniedIfPermission(filepath.Clean(p), err)
 	return ents, err
+}
+
+// ReadScript reads the first 64 KiB of a "#!" script under scriptPrefixes
+// (and not on the deny-list); anything else is an error.
+func (r *FileReader) ReadScript(p string) ([]byte, error) {
+	real, err := r.resolve(p, scriptPrefixes)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(real, os.O_RDONLY, 0)
+	r.Vis.deniedIfPermission(filepath.Clean(p), err)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxScript))
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(string(b), "#!") {
+		return nil, fmt.Errorf("%s: not a script", p)
+	}
+	return b, nil
+}
+
+// ListMeta returns the metadata (lstat) of the entries of directory dir,
+// at most max of them. Like StatMeta it works on any absolute path and
+// never opens a file.
+func (r *FileReader) ListMeta(dir string, max int) ([]fs.FileInfo, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("%w: %q is not absolute", ErrPathNotAllowed, dir)
+	}
+	base := filepath.Join(r.Root, filepath.Clean(dir))
+	f, err := os.Open(base)
+	r.Vis.deniedIfPermission(filepath.Clean(dir), err)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	ents, err := f.ReadDir(max)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	var out []fs.FileInfo
+	for _, e := range ents {
+		if info, err := e.Info(); err == nil {
+			out = append(out, info)
+		}
+	}
+	return out, nil
 }
 
 // Exists reports whether p exists (read or stat allow-list).

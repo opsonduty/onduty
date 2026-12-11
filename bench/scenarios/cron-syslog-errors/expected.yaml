@@ -1,0 +1,4 @@
+# sync-invoices fails every hour; its errors only reach syslog (logger -t).
+finding: cron-silent-failure
+keywords: ["sync-invoices"]
+exact: true

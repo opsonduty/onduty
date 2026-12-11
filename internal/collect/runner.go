@@ -44,6 +44,8 @@ var placeholders = map[string]*regexp.Regexp{
 	"{unit}": regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9@._:-]|\\x[0-9a-f]{2}){0,127}$`),
 	// line counts for journalctl -n.
 	"{n}": regexp.MustCompile(`^[1-9][0-9]{0,3}$`),
+	// syslog identifiers (logger -t, systemd-cat -t) of cron jobs.
+	"{tag}": regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`),
 	// fail2ban jail names.
 	"{jail}": regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`),
 }
@@ -59,6 +61,8 @@ var allowList = []struct {
 	{"systemctl", []string{"is-enabled", "{unit}"}},
 	{"journalctl", []string{"-k", "-b", "--no-pager", "-o", "short-iso", "-n", "{n}"}},
 	{"journalctl", []string{"-u", "{unit}", "-b", "--no-pager", "-o", "short-iso", "-n", "{n}"}},
+	// What a cron job sent to syslog with logger -t <tag>.
+	{"journalctl", []string{"-t", "{tag}", "--no-pager", "-o", "short-iso", "-n", "{n}"}},
 	{"dmesg", []string{"-T"}},
 	// Mail queue size, for when the spool is not readable as this user.
 	{"postqueue", []string{"-p"}},

@@ -1,0 +1,4 @@
+# site-backup.sh exits early on a stale lock: no archive for five days.
+finding: cron-silent-failure
+keywords: ["site-backup", "/srv/backup/www"]
+exact: true

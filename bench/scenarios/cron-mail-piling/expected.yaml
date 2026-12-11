@@ -1,0 +1,6 @@
+# cert-sync.sh fails every night; 12 unread cron mails about it pile up in
+# root's local mailbox. (Root-only: as non-root the mailbox is unreadable,
+# and the report says so.)
+finding: cron-silent-failure
+keywords: ["cert-sync"]
+exact: true

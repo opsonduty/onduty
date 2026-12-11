@@ -1,0 +1,4 @@
+# The nightly pg_dump | gzip job writes 20-byte backups since pg_dump is gone.
+finding: cron-silent-failure
+keywords: ["/var/backups/pg"]
+exact: true

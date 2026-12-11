@@ -18,6 +18,8 @@ type cronJob struct {
 	interval                        time.Duration // 0: unknown or @reboot
 	output                          string        // first file stdout is redirected to ("" or /dev/null: none)
 	mailto                          string
+	artifacts                       []string // files (globs) the job writes, e.g. /backup/db-*.sql.gz
+	tags                            []string // syslog identifiers it logs under (logger -t)
 }
 
 var (
@@ -175,6 +177,7 @@ func cronEvery(sched string) time.Duration {
 func parseCrontab(b []byte, source, owner string, system bool) []cronJob {
 	var out []cronJob
 	mailto := ""
+	vars := map[string]string{}
 	for _, l := range strings.Split(string(b), "\n") {
 		l = strings.TrimSpace(l)
 		if l == "" || l[0] == '#' {
@@ -184,6 +187,7 @@ func parseCrontab(b []byte, source, owner string, system bool) []cronJob {
 			if m[1] == "MAILTO" {
 				mailto = strings.Trim(m[2], `"'`)
 			}
+			vars[m[1]] = strings.Trim(m[2], `"'`)
 			continue
 		}
 		f := strings.Fields(l)
@@ -207,15 +211,29 @@ func parseCrontab(b []byte, source, owner string, system bool) []cronJob {
 			continue
 		}
 		cmd := strings.Join(rest, " ")
-		j := cronJob{source: source, user: user, schedule: sched, command: cmd, interval: cronInterval(sched), mailto: mailto}
-		for _, m := range cronRedirectRe.FindAllStringSubmatch(cmd, -1) {
-			t := strings.Trim(m[1], `"'`)
-			if strings.HasPrefix(t, "&") || strings.HasPrefix(t, "$") {
+		j := cronJob{source: source, user: user, schedule: sched, command: cmd, interval: cronInterval(sched), mailto: mailto, tags: cronTags(cmd)}
+		// Dated names (db-$(date +\%F).gz) are globs: they are files the job
+		// writes, checked by checkArtifact, not one log to read. So is a
+		// backup the job writes to stdout (mysqldump > /backup/db.sql).
+		redirects, archives := cronTargets(cronExpand(cmd, vars))
+		for i, t := range redirects {
+			if i == 0 && !strings.Contains(t, "*") && !archiveRe.MatchString(t) {
+				j.output = t
 				continue
 			}
-			j.output = t
-			break
+			if strings.Contains(t, "*") || archiveRe.MatchString(t) {
+				j.artifacts = append(j.artifacts, t)
+			}
 		}
+		if len(redirects) == 0 {
+			for _, m := range cronRedirectRe.FindAllStringSubmatch(cmd, -1) {
+				if t := strings.Trim(m[1], `"'`); t == "/dev/null" {
+					j.output = t
+					break
+				}
+			}
+		}
+		j.artifacts = dedupe(append(j.artifacts, archives...))
 		out = append(out, j)
 	}
 	return out
@@ -249,6 +267,32 @@ func firstCommand(cmd string) string {
 	}
 	if len(f) > 0 && strings.HasPrefix(f[0], "/") {
 		return strings.TrimRight(f[0], ";")
+	}
+	return ""
+}
+
+var shellRe = regexp.MustCompile(`^(?:/usr)?/bin/(?:ba|da|z|k)?sh$`)
+
+// jobScript is the script a cron command runs: its first command, or the
+// script given to a shell (/bin/bash /usr/local/bin/backup.sh).
+func jobScript(cmd string) string {
+	c := firstCommand(cmd)
+	if !shellRe.MatchString(c) {
+		return c
+	}
+	f := strings.Fields(cmd)
+	for i, a := range f {
+		if a == c {
+			for _, s := range f[i+1:] {
+				if strings.HasPrefix(s, "-") {
+					continue
+				}
+				if strings.HasPrefix(s, "/") {
+					return strings.TrimRight(s, ";")
+				}
+				return ""
+			}
+		}
 	}
 	return ""
 }
@@ -346,6 +390,61 @@ func collectCron(ctx context.Context, env *Env) *Fact {
 				}
 			}
 		}
+		// The files it writes and what it logs to syslog, from the crontab
+		// line and the script it runs.
+		arts, tags := j.artifacts, j.tags
+		if sc := jobScript(j.command); sc != "" {
+			if b, err := env.Files.ReadScript(sc); err == nil {
+				a, t := scriptTargets(b)
+				arts, tags = dedupe(append(append([]string{}, arts...), a...)), dedupe(append(append([]string{}, tags...), t...))
+			}
+		}
+		for _, a := range arts {
+			c, bad := checkArtifact(env, a, j, now, cronRunning)
+			if !bad {
+				continue
+			}
+			fields["artifact"], fields["artifact_newest"] = c.pattern, c.newest
+			fields["artifact_size"] = humanBytes(uint64(c.size))
+			fields["artifact_age"] = humanDuration(c.age.Seconds())
+			fields["artifact_small"], fields["artifact_shrank"], fields["artifact_stale"] = c.small, c.shrank, c.stale
+			if c.prevMedian > 0 {
+				fields["artifact_prev_size"] = humanBytes(uint64(c.prevMedian))
+			}
+			why := []string{}
+			if c.small {
+				why = append(why, fmt.Sprintf("the newest is %d bytes", c.size))
+			}
+			if c.shrank && !c.small {
+				why = append(why, "the newest is under a tenth of the ones before it ("+humanBytes(uint64(c.prevMedian))+")")
+			}
+			if c.stale {
+				why = append(why, fmt.Sprintf("the newest was written %s ago; the job should run every %s", humanDuration(c.age.Seconds()), humanDuration(j.interval.Seconds())))
+			}
+			ev = append(ev, Evidence{Source: "ls -lt " + a + " (newest first)", Excerpt: strings.Join(c.listing, "\n") + "\n(" + strings.Join(why, "; ") + ")"})
+			problem = true
+			break
+		}
+		for _, tag := range tags {
+			lines, src := tagLines(ctx, env, tag)
+			run, at, timed := lastRun(lines, now)
+			if len(run) == 0 || (timed && !recentEnough(at, now, j.interval)) {
+				continue
+			}
+			var errs []string
+			for _, l := range run {
+				if cronJobErrRe.MatchString(l) {
+					errs = append(errs, l)
+				}
+			}
+			if len(errs) == 0 {
+				continue
+			}
+			fields["log_tag"], fields["syslog_errors"], fields["syslog_last_error"] = tag, len(errs), errs[len(errs)-1]
+			ev = append(ev, Evidence{Source: src + " (lines tagged " + tag + ", latest run)", Excerpt: strings.Join(errs[max(0, len(errs)-5):], "\n")})
+			problem = true
+			break
+		}
 		if j.mailto != "" {
 			n := 0
 			var lines []string
@@ -364,6 +463,9 @@ func collectCron(ctx context.Context, env *Env) *Fact {
 			f.add(fields, ev...)
 		}
 	}
+
+	// Unread cron mail piling up in local mailboxes.
+	cronMailboxes(env, jobs, now, f)
 
 	// run-parts directories: scripts it silently skips.
 	debian := env.Files.Exists("/etc/debian_version")
@@ -435,7 +537,7 @@ func collectCron(ctx context.Context, env *Env) *Fact {
 // cronScore orders records: concrete job failures first.
 func cronScore(r map[string]any) int {
 	s := 0
-	for k, w := range map[string]int{"log_errors": 8, "command_missing": 8, "not_executable": 8, "stale": 6, "mail_bounces": 4, "skipped_script": 3, "cron_errors": 2} {
+	for k, w := range map[string]int{"log_errors": 8, "command_missing": 8, "not_executable": 8, "artifact_small": 8, "artifact_shrank": 8, "syslog_errors": 8, "stale": 6, "artifact_stale": 6, "mail_unread": 4, "mail_bounces": 4, "skipped_script": 3, "cron_errors": 2} {
 		if v, ok := r[k]; ok && v != false && v != 0 {
 			s += w
 		}

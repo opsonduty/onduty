@@ -60,6 +60,9 @@ func TestCheckRejectsNonAllowListed(t *testing.T) {
 		{"journalctl", "-u", "nginx", "-b", "--no-pager", "-o", "short-iso", "-n", "99999"},
 		{"journalctl", "-u", "nginx", "-b", "--no-pager", "-o", "short-iso", "-n", "-1"},
 		{"journalctl", "-u", "nginx", "-b", "--no-pager", "-o", "json", "-n", "10"},
+		{"journalctl", "-t", "-sync", "--no-pager", "-o", "short-iso", "-n", "300"},
+		{"journalctl", "-t", "a b", "--no-pager", "-o", "short-iso", "-n", "300"},
+		{"journalctl", "-t", "x", "--no-pager", "-o", "short-iso", "-n", "300", "--vacuum-size=1M"},
 		// binary given as a path, or with whitespace
 		{"/usr/bin/systemctl", "is-enabled", "nginx"},
 		{"./dmesg", "-T"},
@@ -86,6 +89,7 @@ func TestCheckAcceptsAllowListed(t *testing.T) {
 		{"journalctl", "-k", "-b", "--no-pager", "-o", "short-iso", "-n", "5000"},
 		{"journalctl", "-u", "mysql.service", "-b", "--no-pager", "-o", "short-iso", "-n", "20"},
 		{"dmesg", "-T"},
+		{"journalctl", "-t", "sync-invoices", "--no-pager", "-o", "short-iso", "-n", "300"},
 	}
 	for _, c := range cases {
 		if err := Check(c[0], c[1:]...); err != nil {

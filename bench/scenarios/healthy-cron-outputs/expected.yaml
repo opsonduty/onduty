@@ -1,0 +1,4 @@
+# Backups of a normal size, a weekly archive days old as it should be, a
+# snapshot being written, old syslog errors, read or harmless cron mail.
+expect: []
+exact: true
