@@ -1,13 +1,16 @@
 #!/bin/sh
 # Install onduty: downloads the release binary for this machine, verifies its
-# SHA-256 against the release's checksums.txt and installs it. Never needs
-# root: the default target is ~/.local/bin.
+# SHA-256 against the release's checksums.txt and installs it.
 #
+#   curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | sudo sh
+#       as root: installs to /usr/local/bin, so `sudo onduty diagnose` works
 #   curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | sh
+#       as a normal user: installs to ~/.local/bin, no root needed
 #
 # Environment:
 #   ONDUTY_VERSION       release tag to install, e.g. v0.1.0 (default: latest)
-#   ONDUTY_INSTALL_DIR   where to put the binary (default: ~/.local/bin)
+#   ONDUTY_INSTALL_DIR   where to put the binary (default: /usr/local/bin as
+#                        root, ~/.local/bin otherwise)
 #   ONDUTY_BASE_URL      download base, for mirrors/testing
 #                        (default: https://github.com/opsonduty/onduty/releases)
 set -eu
@@ -55,7 +58,11 @@ main() {
 		url="$base/download/$version"
 	fi
 	asset="onduty_linux_$arch"
-	dir="${ONDUTY_INSTALL_DIR:-$HOME/.local/bin}"
+	if [ "$(id -u)" = 0 ]; then
+		dir="${ONDUTY_INSTALL_DIR:-/usr/local/bin}"
+	else
+		dir="${ONDUTY_INSTALL_DIR:-$HOME/.local/bin}"
+	fi
 
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -75,11 +82,14 @@ main() {
 	mv -f "$tmp/$asset" "$dir/onduty"
 	say "installed $("$dir/onduty" version 2>/dev/null || echo onduty) to $dir/onduty"
 
-	case ":$PATH:" in
-		*":$dir:"*) ;;
-		*) say "$dir is not in your PATH; add it, e.g.: export PATH=\"$dir:\$PATH\"" ;;
+	# sudo searches only its secure_path (/usr/local/bin is in it on every
+	# major distro; ~/.local/bin never is): print the command that works.
+	case "$dir" in
+		/usr/local/bin | /usr/bin) cmd="sudo onduty diagnose" ;;
+		"$HOME/.local/bin") cmd="sudo ~/.local/bin/onduty diagnose" ;;
+		*) cmd="sudo $dir/onduty diagnose" ;;
 	esac
-	say "try: onduty diagnose --no-llm   (sudo onduty diagnose to see everything)"
+	say "run: $cmd"
 }
 
 # Everything runs from main, so a truncated download executes nothing.

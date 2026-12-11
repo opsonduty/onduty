@@ -18,11 +18,11 @@ Your server is acting up. Run one command and get **what's wrong**, **the eviden
 onduty diagnoses plain Linux servers: a VPS, a cloud VM on AWS, Azure or GCP, bare metal, a cPanel host. No Kubernetes, no Prometheus, no agents. One static binary that reads what's already on the box and tells you what a senior sysadmin would.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | sudo env ONDUTY_INSTALL_DIR=/usr/local/bin sh
+curl -fsSL https://raw.githubusercontent.com/opsonduty/onduty/main/install.sh | sudo sh
 sudo onduty diagnose
 ```
 
-The installer downloads the static binary for your CPU (amd64 or arm64), checks its SHA-256 against the release's `checksums.txt` and installs it. Without root it installs to `~/.local/bin` (`curl ... | sh`); then run `sudo ~/.local/bin/onduty diagnose`, since sudo does not search that directory. Pin a version with `ONDUTY_VERSION=v0.1.0`, or build from source with `make build`.
+No root for the install? `curl -fsSL .../install.sh | sh` puts it in `~/.local/bin`; then run `sudo ~/.local/bin/onduty diagnose`.
 
 ## Why
 
@@ -121,7 +121,7 @@ More examples on the [website](https://opsonduty.github.io/#examples).
 | Paged at 3am | `sudo onduty diagnose` |
 | Inherited an undocumented server | `sudo onduty diagnose -f markdown -o health.md` |
 | After a deploy, upgrade or reboot | `sudo onduty diagnose --no-llm` |
-| Nightly health check from root's crontab | `/usr/local/bin/onduty diagnose --no-llm -f json -o /var/log/onduty.json` |
+| Nightly health check (root's crontab) | `/usr/local/bin/onduty diagnose --no-llm -f json -o /var/log/onduty.json` |
 | Attaching a report to a support ticket | `sudo onduty diagnose -f markdown` |
 | Nothing may leave the machine | `sudo onduty diagnose --offline` |
 

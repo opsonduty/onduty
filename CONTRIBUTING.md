@@ -5,19 +5,39 @@ a **playbook** that detects it plus a **bench scenario** that reproduces it.
 The benchmark drives development, so a playbook without a scenario will not
 be merged.
 
-Before you start, read the principles in the [README](README.md#trust-model)
+Before you start, read the principles in the [README](README.md#how-it-works)
 and [SECURITY.md](SECURITY.md). In short: collectors are read-only, every
 claim cites evidence, and `--no-llm` must still give a useful report.
 
-## Setup
+## Development
 
 Go (latest stable) and Docker.
 
 ```sh
-make build   # bin/onduty
-make test    # gofmt check, go vet, go test ./...
-make bench   # all scenarios on debian:12
+make build                     # bin/onduty, static (CGO_ENABLED=0)
+make test                      # gofmt check, go vet, go test ./...
+make bench                     # all scenarios on debian:12
+bin/onduty diagnose --no-llm   # playbooks only, no LLM call
+bin/onduty facts               # hidden: dump raw collected facts as JSON
+demo/record.sh                 # demo/onduty.gif with vhs, on the nginx-crashed scenario
 ```
+
+The benchmark:
+
+```sh
+bench/run.sh                       # every scenario, one distro (default debian:12)
+bench/run.sh disk-full oom-kill    # only these
+DISTRO=almalinux:9 bench/run.sh    # another base image
+bench/matrix.sh                    # ubuntu:24.04, debian:12, almalinux:9, rockylinux:9
+AS_USER=nobody bench/matrix.sh     # onduty as a non-root user
+SCEN_DIR=bench/blind bench/matrix.sh   # the blind holdout set
+KEEP=1 bench/run.sh nginx-crashed  # keep the container to look inside
+bench/test-setup-retry.sh          # self-test of the harness
+```
+
+Runs are parallel-safe: each gets its own container names and output
+directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest). The
+README's tables come from `bench/matrix.sh` (root and `AS_USER=nobody`).
 
 ## Adding a playbook
 
