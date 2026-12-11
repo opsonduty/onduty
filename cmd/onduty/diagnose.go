@@ -18,12 +18,14 @@ import (
 )
 
 type diagnoseOpts struct {
-	noLLM   bool
-	offline bool
-	model   string
-	format  string
-	output  string
-	cfgErr  error // config could not be loaded: report without the LLM
+	noLLM    bool
+	offline  bool
+	model    string
+	provider string
+	baseURL  string
+	format   string
+	output   string
+	cfgErr   error // config could not be loaded: report without the LLM
 }
 
 func newDiagnoseCmd() *cobra.Command {
@@ -47,14 +49,25 @@ func newDiagnoseCmd() *cobra.Command {
 					fmt.Fprintf(cmd.ErrOrStderr(), "onduty: %v; no LLM summary\n", err)
 				}
 			}
-			if o.model != "" { // flag beats config file and ONDUTY_LLM_MODEL
+			// Flags beat the config file and ONDUTY_LLM_*. A --provider
+			// that differs from the configured one drops that provider's
+			// model and base URL.
+			if o.provider != "" {
+				cfg.LLM.SetProvider(o.provider)
+			}
+			if o.model != "" {
 				cfg.LLM.Model = o.model
+			}
+			if o.baseURL != "" {
+				cfg.LLM.BaseURL = o.baseURL
 			}
 			return runDiagnose(cmd, cfg, o)
 		},
 	}
 	cmd.Flags().BoolVar(&o.noLLM, "no-llm", false, "do not call an LLM; report from playbooks only")
 	cmd.Flags().BoolVar(&o.offline, "offline", false, "send nothing off the box: skip DNS queries to the nameservers; implies --no-llm")
+	cmd.Flags().StringVar(&o.provider, "provider", "", "LLM provider: anthropic (default), openai, ollama, azure, openrouter, gemini, groq")
+	cmd.Flags().StringVar(&o.baseURL, "base-url", "", "LLM API base URL (default per provider; e.g. http://10.0.0.5:8000/v1 for a self-hosted server)")
 	cmd.Flags().StringVar(&o.model, "model", "", "LLM model to use (default from config; for anthropic claude-sonnet-5-5, required for other providers)")
 	cmd.Flags().StringVarP(&o.format, "format", "f", "terminal", "output format: terminal, markdown, json")
 	cmd.Flags().StringVarP(&o.output, "output", "o", "", "write the report to this file instead of stdout")

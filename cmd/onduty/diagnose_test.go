@@ -123,3 +123,54 @@ func TestBrokenConfigStillReports(t *testing.T) {
 		t.Error("called the LLM with a config that did not load")
 	}
 }
+
+// TestProviderFlags: --provider and --base-url pick an OpenAI-compatible
+// server; the model configured for anthropic is not sent to it.
+func TestProviderFlags(t *testing.T) {
+	var paths, models []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var req struct{ Model string }
+		_ = json.Unmarshal(b, &req)
+		paths, models = append(paths, r.URL.Path), append(models, req.Model)
+		w.Header().Set("content-type", "application/json")
+		_, _ = io.WriteString(w, `{"model":"`+req.Model+`","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("ONDUTY_LLM_PROVIDER", "")
+	t.Setenv("ONDUTY_LLM_MODEL", "")
+	if err := os.MkdirAll(dir+"/onduty", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/onduty/config.yaml", []byte("llm:\n  provider: anthropic\n  model: claude-opus-5-5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(args ...string) string {
+		root := newRootCmd()
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetArgs(append([]string{"diagnose", "-f", "json"}, args...))
+		if err := root.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	// No model for ollama: the configured claude model is dropped, so no call.
+	if out := run("--provider", "ollama", "--base-url", srv.URL+"/v1"); !strings.Contains(out, "needs a model") {
+		t.Fatalf("expected a 'needs a model' note:\n%s", out)
+	}
+	run("--provider", "ollama", "--base-url", srv.URL+"/v1", "--model", "qwen2.5:3b")
+	if len(paths) != 1 || paths[0] != "/v1/chat/completions" || models[0] != "qwen2.5:3b" {
+		t.Fatalf("paths %v models %v", paths, models)
+	}
+	// The environment variable picks the provider too.
+	t.Setenv("ONDUTY_LLM_PROVIDER", "openai")
+	t.Setenv("ONDUTY_LLM_BASE_URL", srv.URL+"/v1")
+	run("--model", "local-model")
+	if len(models) != 2 || models[1] != "local-model" {
+		t.Fatalf("models %v", models)
+	}
+}
