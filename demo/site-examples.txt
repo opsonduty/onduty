@@ -2,6 +2,7 @@
 # debian:12 containers, run as root: onduty diagnose --no-llm --format terminal
 # (no TTY, so no colors). Captured 2026-12-10 at commit 85a3d72. Unedited.
 # ssl-expiring recaptured 2026-12-10 at commit 0885590, after the days-left rounding fix.
+# disk-filling recaptured 2026-12-11 at commit 6ac1b52, after the sustained-growth fix (three samples).
 
 ======================================================================
 == scenario: nginx-crashed
@@ -38,13 +39,13 @@ LLM summary disabled (--no-llm).
 == scenario: disk-filling
 ======================================================================
 
-onduty  89741b372dee
-Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs · 2026-12-10 21:00 UTC
+onduty  bc9398f518d6
+Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d6h · 2 CPUs · 2026-12-11 01:53 UTC
 
 1 problem found: 0 critical, 1 warning, 0 info.
 
 1. WARNING  Filesystem filling up fast
-   /data is 11% full and growing 916K/s: at this rate its 918M free will be gone in about 17m5s. Largest file being written: /data/logs/worker-debug.log (67M, open in worker (pid 13))
+   /data is 6% full and growing 819K/s: at this rate its 971M free will be gone in about 20m13s. Largest file being written: /data/logs/worker-debug.log (13M, open in worker (pid 13))
 
    Likely root cause
    /data/logs/worker-debug.log is growing fast (worker (pid 13) has it open): typically a log in debug mode or stuck in an error loop, a runaway export/backup/dump, or a temp file that is never cleaned up. When /data reaches 100%, every write there fails with "No space left on device".
@@ -57,11 +58,11 @@ Debian GNU/Linux 12 (bookworm) · kernel 7.0.0-1020-azure · up 1d1h · 2 CPUs �
    Evidence
    [E1] statfs(/data)  [same numbers as df -h / df -i]
         Filesystem  Type  Size  Used  Avail  Use%  IUse%  Mounted on
-        tmpfs  tmpfs  1.0G  106M  918M  11%  1%  /data
-   [E2] statfs(/data) sampled twice, 5.0s apart
-        used 102M -> 106M (+4.5M in 5.0s, 916K/s); 918M free: full in about 17m5s at this rate
+        tmpfs  tmpfs  1.0G  53M  971M  6%  1%  /data
+   [E2] statfs(/data) sampled 3 times over 5.0s
+        used 48M -> 50M -> 53M, grew in every interval (+2.0M in 2.5s, +3.0M in 2.5s); 971M free: full in about 20m13s at the slower rate, 819K/s
    [E3] /proc/*/fd and a metadata walk of /data  [like lsof +D / find -xdev -newermt]
-        largest file modified since 21:00:50: 67M  /data/logs/worker-debug.log  modified 21:00:56
+        largest file modified since 01:52:59: 13M  /data/logs/worker-debug.log  modified 01:53:05
         held open by worker (pid 13)
 
 Not checked: certs (no TLS certificates referenced by nginx/apache/certbot config); systemd_failed (systemctl not installed (no systemd))
