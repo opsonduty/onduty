@@ -32,9 +32,10 @@ Debian GNU/Linux 12 · kernel 6.1.0 · up 3d4h · 2 CPUs
 Each scenario in `bench/scenarios/` is a container that breaks itself (or, for
 `healthy`, doesn't); onduty runs inside it with `--no-llm` and must name every
 root cause and nothing else (`exact: true`: an extra finding is a failure).
-The five `healthy-*` scenarios are working servers with noise that looks
+The six `healthy-*` scenarios are working servers with noise that looks
 like trouble (weeks-old errors, bot traffic, Docker's 127.0.0.11 resolver,
-weekly and monthly cron jobs, a non-root run): onduty must report nothing.
+weekly and monthly cron jobs, a non-root run, a one-off write burst like an
+apt upgrade or a backup): onduty must report nothing.
 
 **As root:**
 
@@ -54,6 +55,7 @@ weekly and monthly cron jobs, a non-root run): onduty must report nothing.
 | healthy-docker-dns | ✅ | ✅ | ✅ | ✅ |
 | healthy-non-root | ✅ | ✅ | ✅ | ✅ |
 | healthy-old-errors | ✅ | ✅ | ✅ | ✅ |
+| healthy-write-burst | ✅ | ✅ | ✅ | ✅ |
 | healthy | ✅ | ✅ | ✅ | ✅ |
 | mail-queue-stuck | ✅ | ✅ | ✅ | ✅ |
 | mysql-too-many-connections | ✅ | ✅ | ✅ | ✅ |
@@ -68,7 +70,7 @@ weekly and monthly cron jobs, a non-root run): onduty must report nothing.
 | time-drift | ✅ | ✅ | ✅ | ✅ |
 | webroot-permissions | ✅ | ✅ | ✅ | ✅ |
 | zombie-processes | ✅ | ✅ | ✅ | ✅ |
-| **score** | **28/28** | **28/28** | **28/28** | **28/28** |
+| **score** | **29/29** | **29/29** | **29/29** | **29/29** |
 
 **As `nobody`** (`AS_USER=nobody bench/matrix.sh`):
 
@@ -88,6 +90,7 @@ weekly and monthly cron jobs, a non-root run): onduty must report nothing.
 | healthy-docker-dns | ✅ | ✅ | ✅ | ✅ |
 | healthy-non-root | ✅ | ✅ | ✅ | ✅ |
 | healthy-old-errors | ✅ | ✅ | ✅ | ✅ |
+| healthy-write-burst | ✅ | ✅ | ✅ | ✅ |
 | healthy | ✅ | ✅ | ✅ | ✅ |
 | mail-queue-stuck | ✅ | ✅ | ✅ | ✅ |
 | mysql-too-many-connections | ✅ | ✅ | ✅ | ✅ |
@@ -102,7 +105,7 @@ weekly and monthly cron jobs, a non-root run): onduty must report nothing.
 | time-drift | ✅ | ✅ | ✅ | ✅ |
 | webroot-permissions | ✅ | ✅ | ✅ | ✅ |
 | zombie-processes | ✅ | ✅ | ✅ | ✅ |
-| **score** | **24/28** | **24/28** | **25/28** | **25/28** |
+| **score** | **25/29** | **25/29** | **26/29** | **26/29** |
 
 The non-root misses are expected, and each report says what it could not
 see under "Limited visibility":
@@ -119,11 +122,11 @@ see under "Limited visibility":
 As non-root the kernel log is also unavailable (`dmesg` is restricted), so
 OOM kills are found through cgroup counters, without process names.
 
-Both tables are from the same code (after the fixes from the code review).
-The OOM scenarios occasionally get their whole container OOM-killed before
-onduty runs (exit 137, "never became ready"); one such cell (oom-kill,
-Ubuntu, root) was rerun until it ran, and passed. That is a bench harness
-flake, not a detection miss.
+Both tables are from the same code, with no reruns: every cell is the
+first result. A scenario tells the harness it is ready by printing a line
+to its log, so nothing runs inside the container before onduty does (the
+earlier `docker exec` readiness probe could tip the 64 MiB OOM scenarios
+over before onduty ran).
 
 ### Blind holdout: 10/12 on 4 distros
 
