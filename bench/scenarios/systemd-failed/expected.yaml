@@ -1,0 +1,4 @@
+# report-exporter.service hit its start limit: its config file is gone.
+finding: systemd-failed
+keywords: ["report-exporter"]
+exact: true

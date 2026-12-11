@@ -1,0 +1,1 @@
+--tmpfs /srv:rw,size=256m,nr_inodes=4096

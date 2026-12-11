@@ -1,0 +1,8 @@
+#!/bin/sh
+# Exports the nightly sales report to the BI bucket.
+CONFIG=/etc/report-exporter/config.yml
+if [ ! -r "$CONFIG" ]; then
+  echo "report-exporter: open $CONFIG: no such file or directory" >&2
+  exit 1
+fi
+exec sleep infinity

@@ -155,8 +155,42 @@ func TestSystemdFailed(t *testing.T) {
 	if len(f.Records) != 1 || f.Records[0].Fields["unit"] != "backup.service" || len(f.Records[0].Evidence) != 2 {
 		t.Fatalf("unexpected: %+v", f.Records)
 	}
-	if !strings.Contains(f.Records[0].Fields["last_log"].(string), "exit-code") {
-		t.Error("last_log should hold the last journal line")
+	// The unit's own error, not systemd's "Failed with result" after it.
+	if ll := f.Records[0].Fields["last_log"].(string); !strings.Contains(ll, "rsync: connection refused") {
+		t.Errorf("last_log should be the unit's own last line, got %q", ll)
+	}
+}
+
+func TestUnitLastLog(t *testing.T) {
+	if got := unitLastLog([]string{"h systemd[1]: Starting x...", "h systemd[1]: Failed to start x."}); got != "h systemd[1]: Failed to start x." {
+		t.Errorf("only systemd lines: %q", got)
+	}
+	if got := unitLastLog(nil); got != "" {
+		t.Errorf("no lines: %q", got)
+	}
+}
+
+// TestSystemdNoBusAsNonRoot: systemd is PID 1 but a non-root systemctl
+// finds no D-Bus system bus. That is not "systemd is not running": the
+// report says failed units could not be checked.
+func TestSystemdNoBusAsNonRoot(t *testing.T) {
+	env := testEnv(t, map[string]string{"/proc/1/comm": "systemd\n"}, fakeRunner{
+		"systemctl list-units --type=service --state=failed --no-legend --plain --no-pager": {ExitCode: 1, Stderr: "Failed to connect to bus: No such file or directory\n"},
+	})
+	env.Vis = NewVisibility()
+	f := collectSystemdFailed(context.Background(), env)
+	if f.Status != StatusUnavailable || !strings.Contains(f.Note, "systemd is running") {
+		t.Errorf("status %s note %q", f.Status, f.Note)
+	}
+	if _, limits := env.Vis.Snapshot(); !strings.Contains(strings.Join(limits, "\n"), "failed units were not checked") {
+		t.Errorf("limits: %v", limits)
+	}
+	// Without systemd as PID 1 the same error means no systemd.
+	env = testEnv(t, nil, fakeRunner{
+		"systemctl list-units --type=service --state=failed --no-legend --plain --no-pager": {ExitCode: 1, Stderr: "Failed to connect to bus: No such file or directory\n"},
+	})
+	if f := collectSystemdFailed(context.Background(), env); f.Note != "systemd is not running" {
+		t.Errorf("note %q", f.Note)
 	}
 }
 

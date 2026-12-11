@@ -1,0 +1,5 @@
+# /srv is out of inodes (bytes are free): one session file per visitor in
+# /srv/shop/var/sessions, never cleaned up.
+finding: disk-full
+keywords: ["/srv/shop/var/sessions"]
+exact: true

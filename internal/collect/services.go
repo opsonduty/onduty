@@ -76,7 +76,7 @@ func unitExpected(ctx context.Context, env *Env, units []string) (expected bool,
 		case "disabled", "masked", "masked-runtime", "linked", "linked-runtime":
 			return false, u, e
 		}
-		if _, noSystemd := systemdUnavailable(res, nil); noSystemd {
+		if _, noSystemd := systemdUnavailable(env, res, nil); noSystemd {
 			return true, "", nil
 		}
 	}

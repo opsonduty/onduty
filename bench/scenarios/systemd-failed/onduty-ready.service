@@ -1,0 +1,15 @@
+# Bench harness only: tells bench/run.sh the scenario is ready, once the
+# exporter has used up its restarts. systemd as PID 1 sends its stdout to
+# /dev/null, so nothing reaches docker logs: the harness probes for
+# /tmp/onduty-ready with docker exec instead (no memory limit here, so the
+# probe cannot disturb the scenario).
+[Unit]
+Description=bench: scenario ready
+After=multi-user.target report-exporter.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for i in $(seq 40); do systemctl is-failed -q report-exporter.service && break; sleep 1; done; sleep 2; touch /tmp/onduty-ready'
+
+[Install]
+WantedBy=multi-user.target

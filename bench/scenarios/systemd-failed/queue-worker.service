@@ -1,0 +1,9 @@
+[Unit]
+Description=Order queue worker
+
+[Service]
+ExecStart=/usr/local/bin/queue-worker
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

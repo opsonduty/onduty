@@ -7,19 +7,24 @@ be merged.
 
 ### Known gaps
 
-Four existing checks have unit tests but no bench scenario yet. They were
+Two existing checks have unit tests but no bench scenario yet. They were
 verified on a real host (see the README's "Tested, not promised"); a
-scenario for any of them is a welcome contribution:
+scenario for either is a welcome contribution:
 
 - **high-load**: the load average is host-wide, and bench containers share
   the host's kernel, so a load scenario would also load every other
   scenario running at the time.
-- **systemd-failed**: bench containers do not run systemd.
 - **oom-kill-container / oom-kill-container-removed**: onduty has to run on
   the Docker host and watch another container; the bench runs it inside
   the broken container.
-- **disk-full, inodes exhausted**: not written yet (a tmpfs with a small
-  `nr_inodes` in `docker.flags` should do it).
+
+Two former gaps now have scenarios: **disk-inodes-exhausted** (a tmpfs
+with `nr_inodes` in `docker.flags`) and **systemd-failed**, which boots
+systemd as PID 1. For that it needs `--cap-add SYS_ADMIN`,
+`--security-opt apparmor=unconfined` and a private cgroup namespace, so
+that systemd can write its own cgroup; nothing outside the container. It
+says it is ready by touching `/tmp/onduty-ready` (systemd sends PID 1's
+stdout to `/dev/null`), which the harness probes for with `docker exec`.
 
 Before you start, read the principles in the [README](README.md#how-it-works)
 and [SECURITY.md](SECURITY.md). In short: collectors are read-only, every
