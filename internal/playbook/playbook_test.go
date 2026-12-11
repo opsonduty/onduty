@@ -135,14 +135,17 @@ func TestPlaybooks(t *testing.T) {
 			true, Info, []string{"inside docker container 67eec02770f7, since removed, at the container's own memory limit: nginx x1, tail x1", "not a current problem"}},
 		{"oom-kill-container-removed", facts("oom_kills", map[string]any{"process": "nginx", "count": 2, "in_container": true, "container": "67eec02770f7", "container_removed": false}), false, "", nil},
 
-		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "this container (memory limit 64M)", "cgroup": "/", "memory_limit": "64M", "pressure_file": "/sys/fs/cgroup/memory.pressure", "psi": true,
+		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "this container (memory limit 64M)", "cgroup": "/", "memory_limit": "64M", "pressure_file": "/sys/fs/cgroup/memory.pressure", "psi": true, "headroom_pct": 0,
 			"stall_pct": 0.6, "refaults_per_s": 6280, "majfaults_per_s": 6281, "top_process": "search-indexer", "top_pid": 29, "top_majfaults_per_s": 6276}),
 			true, Warning, []string{"search-indexer (pid 29) is thrashing in this container (memory limit 64M): 6280 refaults/s and 6281 major faults/s, tasks stalled on memory 0.6% of the time; search-indexer alone takes 6276 major faults/s",
 				"past the memory limit (64M)", "cat /sys/fs/cgroup/memory.pressure"}},
 		// PSI high, few refaults (stalls in reclaim): still pressure, critical at 50%.
-		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "the whole machine", "cgroup": "", "memory_limit": "", "pressure_file": "/proc/pressure/memory", "psi": true,
+		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "the whole machine", "cgroup": "", "memory_limit": "", "pressure_file": "/proc/pressure/memory", "psi": true, "headroom_pct": 4,
 			"stall_pct": 55.0, "refaults_per_s": 40, "majfaults_per_s": 900, "top_process": "", "top_pid": 0}),
 			true, Critical, []string{"Thrashing in the whole machine", "stalled on memory 55% of the time", "past the RAM", "cat /proc/pressure/memory"}},
+		// Page-cache churn on a host with memory to spare (seen on the bench
+		// host during docker builds): refaults, but nothing is short.
+		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "the whole machine", "psi": true, "stall_pct": 0.0, "refaults_per_s": 1828, "majfaults_per_s": 4, "headroom_pct": 72}), false, "", nil},
 		// Busy but fitting: some refaults, little stall.
 		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "the whole machine", "psi": true, "stall_pct": 3.0, "refaults_per_s": 300, "majfaults_per_s": 300}), false, "", nil},
 		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "the whole machine", "psi": false, "stall_pct": 0.0, "refaults_per_s": 0, "majfaults_per_s": 0}), false, "", nil},

@@ -74,6 +74,8 @@ func TestMemoryPressureNamesTheThrashingService(t *testing.T) {
 		svc + "/memory.pressure":                                    psi(900_000, 700_000),
 		svc + "/memory.stat":                                        memStat(80000, 40000),
 		svc + "/memory.max":                                         "1073741824\n",
+		svc + "/memory.current":                                     "1063256064\n",
+		"/proc/meminfo":                                             "MemTotal: 8000000 kB\nMemAvailable: 3000000 kB\n",
 		"/sys/fs/cgroup/system.slice/nginx.service/memory.pressure": psi(0, 0),
 		"/sys/fs/cgroup/system.slice/nginx.service/memory.stat":     memStat(5, 5),
 		"/proc/100/stat":                                            procStatLine(100, "mysqld", 30000),
@@ -102,6 +104,10 @@ func TestMemoryPressureNamesTheThrashingService(t *testing.T) {
 	}
 	if r["refaults_per_s"] != 9500 || r["majfaults_per_s"] != 4900 || r["stall_pct"] != 39.0 || r["psi"] != true {
 		t.Errorf("rates: %v", r)
+	}
+	// 1014M of 1024M used: 99.0%, rounded up, leaves 0%; the machine has 37%.
+	if r["headroom_pct"] != 0 {
+		t.Errorf("headroom: %v", r["headroom_pct"])
 	}
 	if r["top_process"] != "mysqld" || r["top_pid"] != 100 || r["top_majfaults_per_s"] != 4850 {
 		t.Errorf("top process: %v", r)

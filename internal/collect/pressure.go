@@ -283,6 +283,12 @@ func collectMemoryPressure(ctx context.Context, env *Env) *Fact {
 		return float64(in.refaults) >= 0.5*float64(out.refaults) && in.stall >= 0.5*out.stall
 	}
 	ctrs := newContainers(env)
+	sysHeadroom := 100
+	if b, err := env.Files.ReadFile("/proc/meminfo"); err == nil {
+		if m := parseKV(b); m["MemTotal"] > 0 {
+			sysHeadroom = 100 - ceilPct(m["MemTotal"]-min(m["MemAvailable"], m["MemTotal"]), m["MemTotal"])
+		}
+	}
 	for _, r := range recs {
 		dropped := false
 		for _, o := range recs {
@@ -319,8 +325,21 @@ func collectMemoryPressure(ctx context.Context, env *Env) *Fact {
 				scope += " (memory limit " + limitH + ")"
 			}
 		}
+		// Headroom: how much memory the scope still has. Refaults mean
+		// thrashing only when it has none left (a cgroup at its limit, a
+		// machine with little MemAvailable); with room to spare they are
+		// page-cache churn (builds, big reads, backups) and cost nothing.
+		headroom, headroomSrc := sysHeadroom, "/proc/meminfo: MemAvailable / MemTotal"
+		if lim := atou(s.limit); lim > 0 && s.limit != "max" {
+			if cur, err := env.Files.ReadFile(path.Dir(s.pressure) + "/memory.current"); err == nil {
+				used := atou(strings.TrimSpace(string(cur)))
+				headroom = 100 - ceilPct(min(used, lim), lim)
+				headroomSrc = fmt.Sprintf("memory.current %s of memory.max %s", humanBytes(used), humanBytes(lim))
+			}
+		}
 		fields := map[string]any{
-			"scope": scope, "cgroup": s.cgroup, "unit": unit, "memory_limit": limitH, "pressure_file": s.pressure,
+			"headroom_pct": headroom,
+			"scope":        scope, "cgroup": s.cgroup, "unit": unit, "memory_limit": limitH, "pressure_file": s.pressure,
 			"psi": s.a.psi, "stall_pct": round1(r.stall), "full_stall_pct": round1(r.full),
 			"psi_some_avg10": s.b.some.avg10, "psi_some_avg60": s.b.some.avg60,
 			"refaults_per_s": r.refaults, "majfaults_per_s": r.majfaults,
@@ -335,8 +354,8 @@ func collectMemoryPressure(ctx context.Context, env *Env) *Fact {
 		}
 		evs := []Evidence{{
 			Source: fmt.Sprintf("%s + %s, sampled over %.1fs", s.pressure, path.Base(s.stat), sec),
-			Excerpt: fmt.Sprintf("%s\nrefaults (workingset_refault_*): %d -> %d, %d/s\nmajor faults (pgmajfault): %d -> %d, %d/s\nmemory stall (PSI some) over the window: %.1f%%",
-				orNone(s.b.psiText, "(no PSI: "+s.pressure+" missing)"), s.a.refaults, s.b.refaults, r.refaults, s.a.majfaults, s.b.majfaults, r.majfaults, r.stall),
+			Excerpt: fmt.Sprintf("%s\nrefaults (workingset_refault_*): %d -> %d, %d/s\nmajor faults (pgmajfault): %d -> %d, %d/s\nmemory stall (PSI some) over the window: %.1f%%\nmemory left: %d%% (%s)",
+				orNone(s.b.psiText, "(no PSI: "+s.pressure+" missing)"), s.a.refaults, s.b.refaults, r.refaults, s.a.majfaults, s.b.majfaults, r.majfaults, r.stall, headroom, headroomSrc),
 		}}
 		var lines []string
 		for _, fr := range rows {

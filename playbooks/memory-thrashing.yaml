@@ -7,6 +7,11 @@ fact: memory_pressure
 # PSI alone is not enough: refaults from fast storage barely count as
 # stalls, and some kernels boot without PSI. Refaults (pages read back soon
 # after they were evicted) are the working set not fitting.
+# And only with no memory left (a cgroup at its limit, a machine with
+# little MemAvailable): with room to spare, refaults are page-cache churn
+# (builds, big reads, backups) that costs nothing.
+when:
+  - headroom_pct <= 10
 any:
   - stall_pct >= 20
   - refaults_per_s >= 1000
