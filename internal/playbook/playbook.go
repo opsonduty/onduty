@@ -50,13 +50,17 @@ type Playbook struct {
 	// CriticalIf escalates the finding to critical when any matched record satisfies one of these.
 	CriticalIf []string `yaml:"critical_if"`
 	// OrderBy picks the worst record first: "field" ascending or "-field" descending.
-	OrderBy   string   `yaml:"order_by"`
-	Finding   string   `yaml:"finding"`
+	OrderBy string `yaml:"order_by"`
+	Finding string `yaml:"finding"`
+	// Detail, if set, is the line each matched record gets in Details
+	// (default: its finding).
+	Detail    string   `yaml:"detail"`
 	RootCause string   `yaml:"root_cause"`
 	NextSteps []string `yaml:"next_steps"`
 
 	when, any, critIf []cond
 	tFinding, tRoot   *template.Template
+	tDetail           *template.Template
 	tSteps            []*template.Template
 }
 
@@ -147,6 +151,12 @@ func Parse(b []byte) (*Playbook, error) {
 	}
 	if pb.tRoot, err = parseTmpl("root_cause", pb.RootCause); err != nil {
 		return nil, err
+	}
+	pb.tDetail = pb.tFinding
+	if pb.Detail != "" {
+		if pb.tDetail, err = parseTmpl("detail", pb.Detail); err != nil {
+			return nil, err
+		}
 	}
 	for i, s := range pb.NextSteps {
 		t, err := parseTmpl(fmt.Sprintf("next_steps[%d]", i), s)
@@ -253,7 +263,7 @@ func (pb *Playbook) Evaluate(facts collect.Facts) *Finding {
 	}
 	for i, r := range matched {
 		if len(matched) > 1 {
-			f.Details = append(f.Details, render(pb.tFinding, r.Fields))
+			f.Details = append(f.Details, render(pb.tDetail, r.Fields))
 		}
 		if i < maxRecords {
 			f.Evidence = append(f.Evidence, r.Evidence...)

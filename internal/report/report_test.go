@@ -161,16 +161,19 @@ func TestControlCharsNeutralised(t *testing.T) {
 // text reports show says how many it left out; JSON keeps every line.
 func TestManyDetailsSayHowManyMore(t *testing.T) {
 	r := sample()
+	r.Findings[0].Details = nil
 	for i := 1; i <= 8; i++ {
 		r.Findings[0].Details = append(r.Findings[0].Details, fmt.Sprintf("container c%d was OOM-killed", i))
 	}
+	r.Findings[0].Summary = r.Findings[0].Details[0]
 	for _, f := range []Format{Terminal, Markdown} {
 		var b bytes.Buffer
 		if err := Render(&b, r, f, false); err != nil {
 			t.Fatal(err)
 		}
 		out := b.String()
-		if !strings.Contains(out, "c5 was") || strings.Contains(out, "c6 was") || !strings.Contains(out, "... and 3 more") {
+		// c1 is the summary: shown once, not again as the first detail.
+		if strings.Count(out, "c1 was") != 1 || !strings.Contains(out, "c6 was") || strings.Contains(out, "c7 was") || !strings.Contains(out, "... and 2 more") {
 			t.Errorf("%s:\n%s", f, out)
 		}
 	}
@@ -179,5 +182,27 @@ func TestManyDetailsSayHowManyMore(t *testing.T) {
 	var back Report
 	if err := json.Unmarshal(b.Bytes(), &back); err != nil || len(back.Findings[0].Details) != 8 {
 		t.Fatalf("JSON must keep all 8 details: %v", err)
+	}
+}
+
+// TestSameCommandShownOnce: evidence entries from one command (one per
+// container, all from one kernel log read) print the command once.
+func TestSameCommandShownOnce(t *testing.T) {
+	cmd := "journalctl -k -b --no-pager -o short-iso -n 5000  | grep 'Killed process'"
+	facts := collect.Facts{"host": {Name: "host", Status: collect.StatusOK, Records: []collect.Record{{Fields: map[string]any{"hostname": "web1"}}}}}
+	r := Build("v-test", time.Date(2026, 12, 9, 20, 0, 0, 0, time.UTC), facts, 1, []*playbook.Finding{{
+		ID: "oom-kill-container", Title: "t", Severity: playbook.Warning, Summary: "s",
+		Evidence: []collect.Evidence{{Source: cmd, Excerpt: "container A lines"}, {Source: cmd, Excerpt: "container B lines"}, {Source: "/sys/fs/cgroup/x/memory.events", Excerpt: "oom_kill 1"}},
+	}})
+	for _, f := range []Format{Terminal, Markdown} {
+		var b bytes.Buffer
+		if err := Render(&b, r, f, false); err != nil {
+			t.Fatal(err)
+		}
+		out := b.String()
+		if strings.Count(out, "grep 'Killed process'") != 1 || !strings.Contains(out, "[E2]") || !strings.Contains(out, "(same command)") ||
+			!strings.Contains(out, "container B lines") || !strings.Contains(out, "memory.events") {
+			t.Errorf("%s:\n%s", f, out)
+		}
 	}
 }

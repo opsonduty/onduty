@@ -1,0 +1,24 @@
+id: oom-kill-container-removed
+title: OOM kills in a container that has since been removed
+severity: info
+fact: oom_kills
+# History, not a current problem: the kernel log still has the kills, but
+# docker ps -a no longer lists the container, so there is nothing to
+# inspect. (Only known when docker ps -a was readable.)
+when:
+  - count > 0
+  - in_container == true
+  - container_removed == true
+order_by: -count
+finding: >-
+  The OOM killer fired {{.count}} time(s) this boot inside {{.container_engine}} container {{.container}},
+  since removed, at the container's own memory limit
+  {{- if .processes}}: {{.processes}}{{end}}. The host itself did not run out of memory
+detail: >-
+  container {{.container}} (removed): {{if .processes}}{{.processes}}{{else}}{{.count}} kill(s){{end}}
+root_cause: >-
+  {{if .process}}{{.process}}{{else}}A process{{end}} in container {{.container}} needed more memory than
+  the container's memory limit allowed (cgroup {{.cgroup}}). The container no longer exists, so this is
+  history from earlier this boot, not a current problem.
+next_steps:
+  - "If the container is re-created from the same image, give it a memory limit (--memory) that fits what it needs, or find why it grew"

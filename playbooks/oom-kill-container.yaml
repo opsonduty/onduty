@@ -1,16 +1,21 @@
 id: oom-kill-container
-title: Process in a container killed by the OOM killer
+title: Processes in a container killed by the OOM killer
 severity: warning
 fact: oom_kills
+# One record per container (all its kills); a container that docker ps -a
+# no longer lists is oom-kill-container-removed.
 when:
   - count > 0
   - in_container == true
+  - container_removed == false
 order_by: -count
 finding: >-
-  {{if .process}}The OOM killer killed {{.process}} (last pid {{.pid}}) {{.count}} time(s) this boot
-  {{- else}}The OOM killer fired {{.count}} time(s){{end}} inside {{.container_engine}} container
+  The OOM killer fired {{.count}} time(s) this boot inside {{.container_engine}} container
   {{if .container_name}}{{.container_name}} ({{.container}}){{else}}{{.container}}{{end}}, at the container's own memory limit
-  {{- if .memory_limit}} ({{.memory_limit}}){{end}}; the host itself did not run out of memory
+  {{- if .memory_limit}} ({{.memory_limit}}){{end}}
+  {{- if .processes}}: {{.processes}}{{end}}. The host itself did not run out of memory
+detail: >-
+  container {{if .container_name}}{{.container_name}}{{else}}{{.container}}{{end}}: {{if .processes}}{{.processes}}{{else}}{{.count}} kill(s){{end}}
 root_cause: >-
   {{if .process}}{{.process}}{{else}}A process{{end}} in container
   {{if .container_name}}{{.container_name}}{{else}}{{.container}}{{end}} needed more memory than the

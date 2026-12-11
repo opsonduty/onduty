@@ -254,8 +254,9 @@ anything; the only file it can create is the report you ask for with `-o`.
 ## Playbooks
 
 disk-full · disk-filling (fast growth below the threshold, names the growing
-file and its writer) · oom-kill · oom-kill-container (a kill at a
-container's own memory limit on a Docker host, named by container) · runaway-cpu · high-load · service-down
+file and its writer) · oom-kill · oom-kill-container (kills at a
+container's own memory limit on a Docker host, one line per container) ·
+oom-kill-container-removed (the same for a container since removed: info) · runaway-cpu · high-load · service-down
 (nginx, apache, mysql; names the process holding the port on "Address already
 in use") · ssl-expiring · systemd-failed · mysql-too-many-connections ·
 php-fpm-pool-exhausted (names the slow scripts) · mail-queue-stuck (postfix,

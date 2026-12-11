@@ -45,7 +45,11 @@ func oomRecords(t *testing.T, files map[string]string, run fakeRunner) map[strin
 	f := collectOOMKills(context.Background(), testEnv(t, files, run))
 	out := map[string]map[string]any{}
 	for _, r := range f.Records {
-		k := r.Fields["process"].(string) + "@" + r.Fields["container"].(string)
+		// Host kills are one record per process, container kills one per container.
+		k := r.Fields["process"].(string) + "@"
+		if c := r.Fields["container"].(string); c != "" {
+			k = "@" + c
+		}
 		if _, dup := out[k]; dup {
 			t.Fatalf("two records for %s", k)
 		}
@@ -63,16 +67,14 @@ func TestOOMInContainerIsAttributed(t *testing.T) {
 			journalK: {Stdout: oomLog},
 			dockerPS: {Stdout: ctrB + " batch-job\n" + ctrA + " shop-web\n"},
 		})
-	if len(recs) != 5 {
+	if len(recs) != 4 {
 		t.Fatalf("records: %v", recs)
 	}
-	for _, k := range []string{"nginx@8512f5f1013a", "tail@8512f5f1013a"} {
-		if r := recs[k]; r == nil || r["container_name"] != "batch-job" {
-			t.Errorf("%s: %v", k, r)
-		}
+	if b := recs["@8512f5f1013a"]; b == nil || b["container_name"] != "batch-job" || b["count"] != 2 || b["processes"] != "nginx x1, tail x1" || b["container_removed"] != false {
+		t.Errorf("container B, both its kills in one record: %v", b)
 	}
-	c := recs["nginx@67eec02770f7"]
-	if c == nil || c["in_container"] != true || c["container_name"] != "shop-web" || c["container_engine"] != "docker" || c["count"] != 3 {
+	c := recs["@67eec02770f7"]
+	if c == nil || c["in_container"] != true || c["container_name"] != "shop-web" || c["container_engine"] != "docker" || c["count"] != 3 || c["processes"] != "nginx x3" || c["process"] != "nginx" {
 		t.Errorf("container kill: %v", c)
 	}
 	if h := recs["nginx@"]; h == nil || h["in_container"] != false || h["count"] != 1 || h["cgroup"] != "/system.slice/nginx.service" {
@@ -87,7 +89,8 @@ func TestOOMInContainerIsAttributed(t *testing.T) {
 // kill is still attributed, by short id.
 func TestOOMContainerWithoutDocker(t *testing.T) {
 	recs := oomRecords(t, nil, fakeRunner{journalK: {Stdout: oomLog}})
-	if c := recs["nginx@67eec02770f7"]; c == nil || c["in_container"] != true || c["container_name"] != "" {
+	// Without docker ps, nothing says the container is gone.
+	if c := recs["@67eec02770f7"]; c == nil || c["in_container"] != true || c["container_name"] != "" || c["container_removed"] != false {
 		t.Errorf("container kill: %v", c)
 	}
 }
@@ -153,5 +156,67 @@ func TestOOMCutByWindowIsNotTheHost(t *testing.T) {
 	// Old kernels never log oom-kill: lines: nothing is cut there.
 	if ev := parseOOMLines("Memory cgroup out of memory: Killed process 9 (x) total-vm:1kB\n"); len(ev) != 1 || ev[0].cut {
 		t.Errorf("old kernel: %+v", ev)
+	}
+}
+
+// TestOOMRemovedContainer: docker ps -a answers but does not list the
+// container whose kills the kernel logged: it has since been removed.
+func TestOOMRemovedContainer(t *testing.T) {
+	recs := oomRecords(t, nil, fakeRunner{journalK: {Stdout: oomLog}, dockerPS: {Stdout: ctrB + " batch-job\n"}})
+	if a := recs["@67eec02770f7"]; a == nil || a["container_removed"] != true || a["container_name"] != "" {
+		t.Errorf("container A was removed: %v", a)
+	}
+	if b := recs["@8512f5f1013a"]; b == nil || b["container_removed"] != false {
+		t.Errorf("container B still exists: %v", b)
+	}
+	// docker ps failing (no socket access) is not "removed".
+	recs = oomRecords(t, nil, fakeRunner{journalK: {Stdout: oomLog}, dockerPS: {ExitCode: 1, Stderr: "permission denied while trying to connect to the Docker daemon socket"}})
+	if a := recs["@67eec02770f7"]; a == nil || a["container_removed"] != false {
+		t.Errorf("unknown is not removed: %v", a)
+	}
+}
+
+// TestOOMContainerEvidence: one evidence entry per container, holding the
+// oom-kill: line that names the container's cgroup and each process's
+// newest kill.
+func TestOOMContainerEvidence(t *testing.T) {
+	f := collectOOMKills(context.Background(), testEnv(t, nil, fakeRunner{journalK: {Stdout: oomLog}}))
+	for _, r := range f.Records {
+		if r.Fields["container"] != "8512f5f1013a" {
+			continue
+		}
+		if len(r.Evidence) != 1 {
+			t.Fatalf("evidence: %+v", r.Evidence)
+		}
+		lines := strings.Split(r.Evidence[0].Excerpt, "\n")
+		if len(lines) != 3 || !strings.Contains(lines[0], "oom_memcg=/system.slice/docker-"+ctrB) ||
+			!strings.Contains(lines[1], "(nginx)") || !strings.Contains(lines[2], "(tail)") {
+			t.Errorf("excerpt:\n%s", r.Evidence[0].Excerpt)
+		}
+		return
+	}
+	t.Fatal("no record for container B")
+}
+
+// TestOOMContainerNotCountedTwice: a running container's cgroup also
+// counts its kills in memory.events; the kernel log already reported them.
+func TestOOMContainerNotCountedTwice(t *testing.T) {
+	cg := "/sys/fs/cgroup/system.slice/docker-" + ctrA + ".scope"
+	files := map[string]string{
+		"/sys/fs/cgroup/cgroup.controllers": "memory\n",
+		"/sys/fs/cgroup/memory.events":      "oom 0\noom_kill 0\n",
+		cg + "/memory.events":               "oom 3\noom_kill 3\n",
+		cg + "/memory.max":                  "67108864\n",
+		"/proc/sys/kernel/hostname":         "vm01\n",
+	}
+	f := collectOOMKills(context.Background(), testEnv(t, files, fakeRunner{journalK: {Stdout: oomLog}}))
+	n := 0
+	for _, r := range f.Records {
+		if r.Fields["container"] == ctrA[:12] {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("container A has %d records, want 1", n)
 	}
 }

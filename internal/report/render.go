@@ -73,8 +73,12 @@ func markdown(r *Report) string {
 			b.WriteString("\n")
 		}
 		b.WriteString("**Evidence:**\n\n")
-		for _, e := range f.Evidence {
-			fmt.Fprintf(&b, "- **[%s]** `%s`\n\n  ```\n", e.ID, e.Source)
+		for j, e := range f.Evidence {
+			if sameSource(f.Evidence, j) {
+				fmt.Fprintf(&b, "- **[%s]** (same command)\n\n  ```\n", e.ID)
+			} else {
+				fmt.Fprintf(&b, "- **[%s]** `%s`\n\n  ```\n", e.ID, e.Source)
+			}
 			for _, l := range strings.Split(strings.TrimRight(e.Excerpt, "\n"), "\n") {
 				fmt.Fprintf(&b, "  %s\n", l)
 			}
@@ -151,8 +155,12 @@ func terminal(r *Report, color bool) string {
 			}
 		}
 		fmt.Fprintf(&b, "\n   %sEvidence%s\n", p.bold, p.reset)
-		for _, e := range f.Evidence {
-			fmt.Fprintf(&b, "   [%s] %s%s%s\n%s%s%s\n", e.ID, p.dim, e.Source, p.reset, p.dim, indent(strings.TrimRight(e.Excerpt, "\n"), "        "), p.reset)
+		for j, e := range f.Evidence {
+			src := e.Source
+			if sameSource(f.Evidence, j) {
+				src = "(same command)"
+			}
+			fmt.Fprintf(&b, "   [%s] %s%s%s\n%s%s%s\n", e.ID, p.dim, src, p.reset, p.dim, indent(strings.TrimRight(e.Excerpt, "\n"), "        "), p.reset)
 		}
 		b.WriteString("\n")
 	}
@@ -180,14 +188,27 @@ func terminal(r *Report, color bool) string {
 	return b.String()
 }
 
+// sameSource says evidence j came from the same command as the entry
+// before it (one per container or process, all from one kernel log read):
+// the command is printed once.
+func sameSource(es []Evidence, j int) bool {
+	return j > 0 && es[j].Source == es[j-1].Source
+}
+
 // visiblePaths caps a long path list for human output (JSON keeps all).
-// MaxDetails is how many of a finding's detail lines the terminal and
-// markdown reports (and the LLM prompt) show; JSON keeps them all.
+// MaxDetails is how many of a finding's detail lines (after the summary's
+// own) the terminal and markdown reports (and the LLM prompt) show; JSON
+// keeps them all.
 const MaxDetails = 5
 
-// ShownDetails returns the first MaxDetails detail lines and how many
-// more there are.
+// ShownDetails returns the detail lines to show under a finding's summary
+// and how many more there are. The first detail is the worst record's,
+// which the summary already says, so it is left out; then at most
+// MaxDetails lines.
 func ShownDetails(ds []string) (shown []string, more int) {
+	if len(ds) > 0 {
+		ds = ds[1:]
+	}
 	if len(ds) <= MaxDetails {
 		return ds, 0
 	}

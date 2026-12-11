@@ -278,8 +278,9 @@ func TestPromptCapsDetails(t *testing.T) {
 	for i := 1; i <= 9; i++ {
 		r.Findings[0].Details = append(r.Findings[0].Details, fmt.Sprintf("detail-%d", i))
 	}
+	r.Findings[0].Summary = "detail-1"
 	pr := BuildPrompt(r, config.Mask{})
-	if !strings.Contains(pr.User, "detail-5") || strings.Contains(pr.User, "detail-6") || !strings.Contains(pr.User, "... and 4 more like these") {
+	if strings.Count(pr.User, "detail-1") != 1 || !strings.Contains(pr.User, "detail-6") || strings.Contains(pr.User, "detail-7") || !strings.Contains(pr.User, "... and 3 more like these") {
 		t.Fatalf("prompt:\n%s", pr.User)
 	}
 }
