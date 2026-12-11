@@ -1,0 +1,58 @@
+package collect
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// statLine is a /proc/<pid>/stat line with utime = ticks.
+func statLine(pid int, comm string, ticks uint64) string {
+	// fields 3..24: state ppid pgrp session tty tpgid flags minflt cminflt
+	// majflt cmajflt utime stime cutime cstime priority nice threads
+	// itrealvalue starttime vsize rss
+	return fmt.Sprintf("%d (%s) R 1 1 1 0 -1 0 0 0 0 0 %d 0 0 0 20 0 1 0 100 1000 10", pid, comm, ticks)
+}
+
+// TestRunawayTimedPerProcess: a scan of /proc takes time. A process pinned
+// at 100% is measured over the time between its own two reads. Timing it
+// by the whole scan (both scans plus the sleep) undercounted it, close to
+// or below runaway-cpu's 80%.
+func TestRunawayTimedPerProcess(t *testing.T) {
+	files := map[string]string{"/proc/uptime": "1000.0 0\n", "/etc/passwd": "root:x:0:0::/root:/bin/sh\n"}
+	// 40 idle processes, then the hog (pid 500), last in each scan.
+	for pid := 100; pid < 140; pid++ {
+		files[fmt.Sprintf("/proc/%d/stat", pid)] = statLine(pid, "idle", 5)
+	}
+	files["/proc/500/stat"] = statLine(500, "yes", 1000)
+	files["/proc/500/cmdline"] = "yes\x00"
+	files["/proc/500/status"] = "Uid:\t0\t0\t0\t0\n"
+	env := testEnv(t, files, nil)
+	env.CPUSample = 2 * time.Second
+
+	// Each process read takes 25ms of fake time (a slow /proc on a busy
+	// box), so the hog's own interval is 2s + 41 reads = 3.025s, while the
+	// two scans and the sleep take about 4.1s. The hog runs flat out: 302
+	// ticks (3.02s) of CPU, written while the collector sleeps.
+	clock := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	env.Now = func() time.Time { clock = clock.Add(25 * time.Millisecond); return clock }
+	env.Sleep = func(_ context.Context, d time.Duration) error {
+		clock = clock.Add(d)
+		return os.WriteFile(filepath.Join(env.Files.Root, "/proc/500/stat"), []byte(statLine(500, "yes", 1302)), 0o644)
+	}
+	f := collectProcesses(context.Background(), env)
+	if len(f.Records) != 1 {
+		t.Fatalf("records: %+v", f.Records)
+	}
+	r := f.Records[0]
+	if r.Fields["comm"] != "yes" || r.Fields["cpu_pct"].(float64) < 99 {
+		t.Errorf("a pinned process must measure ~100%%: %v", r.Fields)
+	}
+	if !strings.Contains(r.Evidence[0].Source, "sampled over 3.0s") {
+		t.Errorf("evidence: %s", r.Evidence[0].Source)
+	}
+}

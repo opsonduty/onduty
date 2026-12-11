@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // clkTck is USER_HZ; 100 on every mainstream Linux architecture.
@@ -19,6 +20,7 @@ type procStat struct {
 	ticks      uint64 // utime + stime
 	rssPages   uint64
 	startTicks uint64
+	at         time.Time // when this stat was read
 }
 
 // parseProcStat parses /proc/<pid>/stat. comm may contain spaces and ')'.
@@ -74,6 +76,9 @@ func sampleProcs(env *Env) map[int]procStat {
 			continue // process exited
 		}
 		if ps, err := parseProcStat(string(b)); err == nil {
+			// Each process's own read time: a scan of /proc takes a while,
+			// and timing every process by the whole scan undercounts it.
+			ps.at = env.Now()
 			out[pid] = ps
 		}
 	}
@@ -153,7 +158,6 @@ func procHidden(env *Env) {
 func collectProcesses(ctx context.Context, env *Env) *Fact {
 	f := newFact("processes")
 	procHidden(env)
-	t0 := env.Now()
 	s0 := sampleProcs(env)
 	if len(s0) == 0 {
 		return f.unavailable("cannot read /proc")
@@ -162,7 +166,6 @@ func collectProcesses(ctx context.Context, env *Env) *Fact {
 		return f.fail(err)
 	}
 	s1 := sampleProcs(env)
-	elapsed := env.Now().Sub(t0).Seconds()
 	up := uptime(env)
 
 	type row struct {
@@ -175,7 +178,7 @@ func collectProcesses(ctx context.Context, env *Env) *Fact {
 		if !ok || pid == env.SelfPID || b.ticks < a.ticks {
 			continue
 		}
-		rows = append(rows, row{b, cpuPct(b.ticks-a.ticks, elapsed)})
+		rows = append(rows, row{b, cpuPct(b.ticks-a.ticks, b.at.Sub(a.at).Seconds())})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].cpu > rows[j].cpu })
 	names := userNames(env)
@@ -197,7 +200,7 @@ func collectProcesses(ctx context.Context, env *Env) *Fact {
 			"pid": r.ps.pid, "comm": r.ps.comm, "cmdline": cmdline, "user": user,
 			"cpu_pct": cpu, "rss_mb": rssMB, "age_s": int64(age), "age_h": humanDuration(age),
 		}, Evidence{
-			Source: fmt.Sprintf("/proc/%d/stat sampled over %.1fs", r.ps.pid, elapsed),
+			Source: fmt.Sprintf("/proc/%d/stat sampled over %.1fs", r.ps.pid, r.ps.at.Sub(s0[r.ps.pid].at).Seconds()),
 			Excerpt: fmt.Sprintf("PID     USER      %%CPU  RSS     AGE     COMMAND\n%-7d %-9s %5.1f %-7s %-7s %s",
 				r.ps.pid, user, cpu, fmt.Sprintf("%dM", rssMB), humanDuration(age), cmdline),
 		})

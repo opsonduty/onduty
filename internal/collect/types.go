@@ -88,7 +88,9 @@ type Env struct {
 	Sleep   func(ctx context.Context, d time.Duration) error
 	Now     func() time.Time
 	SelfPID int
-	// CPUSample is how long process CPU usage is sampled for.
+	// CPUSample is how long process CPU usage is sampled for: 2s, since
+	// /proc counts CPU in 10ms ticks and a shorter window is noisy near
+	// runaway-cpu's 80%.
 	CPUSample time.Duration
 	// DiskSample is the time over which three filesystem usage samples
 	// detect a disk filling up (0: one sample, no growth detection).
@@ -122,7 +124,7 @@ func DefaultEnv() *Env {
 		Sleep:          sleepCtx,
 		Now:            time.Now,
 		SelfPID:        os.Getpid(),
-		CPUSample:      time.Second,
+		CPUSample:      2 * time.Second,
 		DiskSample:     5 * time.Second,
 		DNSProbe:       dnsProbe,
 	}
