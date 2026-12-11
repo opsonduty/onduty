@@ -51,6 +51,9 @@ SCORE_FLAGS=()
 TAG="$(echo "$DISTRO" | tr ':/' '--')"
 RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$}"
 OUT="${OUT:-$ROOT/bench/out/run-$RUN_ID}"
+# docker -v needs an absolute host path: a relative OUT is taken from the
+# current directory.
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 RUNOUT="$OUT/$TAG${AS_USER:+-$AS_USER}"
 mkdir -p "$OUT" "$RUNOUT"
 ln -sfn "$OUT" "$ROOT/bench/out/latest" 2>/dev/null || true
