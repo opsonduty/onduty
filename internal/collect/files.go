@@ -236,6 +236,17 @@ var ErrWalkBudget = errors.New("walk budget exhausted")
 // or when deadline returns true (ErrWalkBudget). Unreadable directories
 // below dir are skipped; an unreadable dir itself is an error.
 func (r *FileReader) WalkMeta(dir string, maxEntries int, deadline func() bool, fn func(p string, info fs.FileInfo)) error {
+	return r.walkMeta(dir, maxEntries, deadline, false, fn)
+}
+
+// WalkMetaAll is WalkMeta for every entry, not only regular files:
+// directories, symlinks, sockets, device nodes (everything that uses an
+// inode), except dir itself.
+func (r *FileReader) WalkMetaAll(dir string, maxEntries int, deadline func() bool, fn func(p string, info fs.FileInfo)) error {
+	return r.walkMeta(dir, maxEntries, deadline, true, fn)
+}
+
+func (r *FileReader) walkMeta(dir string, maxEntries int, deadline func() bool, all bool, fn func(p string, info fs.FileInfo)) error {
 	root, err := r.StatMeta(dir)
 	if err != nil {
 		return err
@@ -262,17 +273,20 @@ func (r *FileReader) WalkMeta(dir string, maxEntries int, deadline func() bool, 
 		if err != nil {
 			return nil
 		}
+		logical := filepath.Clean("/" + strings.TrimPrefix(strings.TrimPrefix(full, r.Root), "/"))
 		if d.IsDir() {
 			if dd, ok := devOf(info); ok && dd != dev {
 				return fs.SkipDir
 			}
+			if all && full != base {
+				fn(logical, info)
+			}
 			return nil
 		}
-		if !info.Mode().IsRegular() {
+		if !all && !info.Mode().IsRegular() {
 			return nil
 		}
-		logical := "/" + strings.TrimPrefix(strings.TrimPrefix(full, r.Root), "/")
-		fn(filepath.Clean(logical), info)
+		fn(logical, info)
 		return nil
 	})
 }

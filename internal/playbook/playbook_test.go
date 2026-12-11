@@ -110,6 +110,9 @@ func TestPlaybooks(t *testing.T) {
 		), true, Critical, []string{"/data (tmpfs on tmpfs) is 100% full", "du -xh --max-depth=2 /data"}},
 		{"disk-full", facts("filesystems", map[string]any{"mount": "/", "use_pct": 12, "inode_pct": 98}), true, Warning, []string{"inodes 98% used"}},
 		{"disk-full", facts("filesystems", map[string]any{"mount": "/", "use_pct": 94, "inode_pct": 3}), false, "", nil},
+		{"disk-full", facts("filesystems", map[string]any{"mount": "/srv", "fstype": "ext4", "source": "/dev/sdb1", "use_pct": 30, "avail_h": "2.7G", "size_h": "3.9G", "inode_pct": 99,
+			"crowded_dir": "/srv/www/sessions", "crowded_dir_entries": 40}),
+			true, Critical, []string{"inodes 99% used. Most files: /srv/www/sessions (40 entries)", "run out of inodes: too many files", "even though 2.7G is free", "du --inodes -x /srv", "ls -lt /srv/www/sessions"}},
 
 		{"oom-kill", facts("oom_kills", map[string]any{"source": "kernel", "process": "java", "pid": "4300", "count": 2, "cgroup": "", "unit": "", "memory_limit": "", "cgroup_limit": false, "in_container": false}),
 			true, Critical, []string{"killed java (last pid 4300), 2 time(s)", "the machine had available"}},

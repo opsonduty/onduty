@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -252,8 +254,16 @@ func collectFilesystems(ctx context.Context, env *Env) *Fact {
 			})
 			since = t0.Add(-time.Second)
 		}
-		if since.IsZero() && (usePct >= 95 || inodePct >= 95) {
+		if since.IsZero() && usePct >= 95 {
 			since = t0.Add(-time.Hour)
+		}
+		// Out of inodes: the culprit is many small files, not a big one.
+		if inodePct >= 95 {
+			if cd, cev := crowdedDir(ctx, env, m.mountpoint); cd != nil {
+				fields["crowded_dir"] = cd.path
+				fields["crowded_dir_entries"] = cd.n
+				ev = append(ev, *cev)
+			}
 		}
 		if !since.IsZero() {
 			if rf, rev := recentFile(ctx, env, m.mountpoint, since); rf != nil {
@@ -273,6 +283,55 @@ type recent struct {
 	size   int64
 	mtime  time.Time
 	writer string
+}
+
+type crowded struct {
+	path string
+	n    int // entries directly in it
+}
+
+// crowdedDir names the directory with the most entries directly in it on
+// mountpoint's filesystem (a session store, cache or mail queue that ran
+// the filesystem out of inodes), by a bounded metadata walk like
+// du --inodes. Nothing is opened or read.
+func crowdedDir(ctx context.Context, env *Env, mountpoint string) (*crowded, *Evidence) {
+	deadline := time.Now().Add(3 * time.Second)
+	count := map[string]int{}
+	walked, partial := 0, false
+	err := env.Files.WalkMetaAll(mountpoint, 200000, func() bool { return ctx.Err() != nil || time.Now().After(deadline) },
+		func(p string, _ fs.FileInfo) {
+			walked++
+			count[path.Dir(p)]++
+		})
+	if errors.Is(err, ErrWalkBudget) {
+		partial = true
+	}
+	type dc struct {
+		dir string
+		n   int
+	}
+	var ds []dc
+	for d, n := range count {
+		ds = append(ds, dc{d, n})
+	}
+	if len(ds) == 0 {
+		return nil, nil
+	}
+	sort.Slice(ds, func(i, j int) bool {
+		if ds[i].n != ds[j].n {
+			return ds[i].n > ds[j].n
+		}
+		return ds[i].dir < ds[j].dir
+	})
+	var lines []string
+	for _, d := range ds[:min(3, len(ds))] {
+		lines = append(lines, fmt.Sprintf("%8d  %s", d.n, d.dir))
+	}
+	ex := fmt.Sprintf("entries directly in each directory (top %d of %d entries walked):\n%s", min(3, len(ds)), walked, strings.Join(lines, "\n"))
+	if partial {
+		ex += fmt.Sprintf("\n(walk stopped after %d entries: the filesystem is larger than onduty scans)", walked)
+	}
+	return &crowded{ds[0].dir, ds[0].n}, &Evidence{Source: fmt.Sprintf("metadata walk of %s  [like du --inodes -x]", mountpoint), Excerpt: ex}
 }
 
 // recentFile names the largest file on mountpoint's filesystem modified

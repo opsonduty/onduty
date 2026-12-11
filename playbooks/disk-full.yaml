@@ -12,15 +12,21 @@ order_by: -use_pct
 finding: >-
   {{.mount}} ({{.fstype}} on {{.source}}) is {{.use_pct}}% full: {{.avail_h}} free of {{.size_h}},
   inodes {{.inode_pct}}% used{{if .growing}}, still growing {{.grow_rate_h}}{{end}}
+  {{- if .crowded_dir}}. Most files: {{.crowded_dir}} ({{.crowded_dir_entries}} entries){{end}}
   {{- if .top_file}}. Largest recently written file: {{.top_file}} ({{.top_file_size_h}}{{if .top_file_writer}},
   open in {{.top_file_writer}}{{end}}){{end}}
 root_cause: >-
-  Something is writing to {{.mount}} faster than it is cleaned up (logs without rotation,
+  {{if .crowded_dir}}{{.mount}} has run out of inodes: too many files, not too many
+  bytes. Most of them are in {{.crowded_dir}} ({{.crowded_dir_entries}} entries), typically session
+  files, a cache, a mail or spool queue, or temp files that are never cleaned up. Until files are
+  removed, creating any file there fails with "No space left on device" even though
+  {{.avail_h}} is free.
+  {{- else}}Something is writing to {{.mount}} faster than it is cleaned up (logs without rotation,
   backups, uploads, caches, core dumps){{if .top_file}}; the largest file written recently is
   {{.top_file}}{{end}}. Once it reaches 100% every write there fails with
   "No space left on device", so services that log, write temp files or store data on
-  {{.mount}} start erroring or crash.
+  {{.mount}} start erroring or crash.{{end}}
 next_steps:
-  - "Find what grew: sudo du -xh --max-depth=2 {{.mount}} 2>/dev/null | sort -h | tail -20"
-  - "Look for deleted files still held open by a process (space not freed until restart): sudo lsof +L1 {{.mount}}"
-  - "Check log rotation (/etc/logrotate.d) and old backups/archives before deleting anything"
+  - "{{if .crowded_dir}}Count files per directory: sudo du --inodes -x {{.mount}} 2>/dev/null | sort -n | tail -20{{else}}Find what grew: sudo du -xh --max-depth=2 {{.mount}} 2>/dev/null | sort -h | tail -20{{end}}"
+  - "{{if .crowded_dir}}See what the files in {{.crowded_dir}} are and how old: ls -lt {{.crowded_dir}} | tail{{else}}Look for deleted files still held open by a process (space not freed until restart): sudo lsof +L1 {{.mount}}{{end}}"
+  - "Check log rotation (/etc/logrotate.d), cleanup jobs and old backups/archives before deleting anything"

@@ -163,3 +163,39 @@ func TestRunAllDeadline(t *testing.T) {
 		t.Errorf("stuck fact: %+v", s)
 	}
 }
+
+// TestInodesExhaustedNamesCrowdedDir: a filesystem out of inodes but not
+// space is named by the directory holding the most entries, not by the
+// largest recent file (an empty file, which said nothing).
+func TestInodesExhaustedNamesCrowdedDir(t *testing.T) {
+	files := map[string]string{
+		"/proc/self/mountinfo": "30 22 0:26 / /srv rw - ext4 /dev/sdb1 rw\n",
+		"/srv/backup/db.tar":   string(make([]byte, 8192)),
+		"/srv/app/cache/x/a":   "",
+		"/srv/app/cache/x/b":   "",
+		"/srv/app/config.yaml": "a: 1",
+	}
+	for i := 0; i < 40; i++ {
+		files[filepath.Join("/srv/www/sessions", "sess_"+strings.Repeat("a", i+1))] = ""
+	}
+	env := testEnv(t, files, nil)
+	env.Statfs = func(string) (FSStat, error) {
+		// 30% of space used, 99% of inodes.
+		return FSStat{Blocks: 1000, Bfree: 700, Bavail: 700, Bsize: 4096, Files: 1000, Ffree: 10}, nil
+	}
+	f := collectFilesystems(context.Background(), env)
+	if len(f.Records) != 1 {
+		t.Fatalf("records: %+v", f.Records)
+	}
+	r := f.Records[0]
+	if r.Fields["crowded_dir"] != "/srv/www/sessions" || r.Fields["crowded_dir_entries"] != 40 {
+		t.Errorf("crowded dir: %v", r.Fields)
+	}
+	if _, ok := r.Fields["top_file"]; ok {
+		t.Errorf("an inode problem must not name the largest file: %v", r.Fields["top_file"])
+	}
+	ev := r.Evidence[len(r.Evidence)-1]
+	if !strings.Contains(ev.Source, "du --inodes") || !strings.Contains(ev.Excerpt, "      40  /srv/www/sessions") {
+		t.Errorf("evidence: %+v", ev)
+	}
+}
