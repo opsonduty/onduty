@@ -45,6 +45,8 @@ func TestConflictPort(t *testing.T) {
 		// a time of day is not an address:port
 		{[]string{`2026/12/10 15:32:27 [emerg] 93#93: bind() to 0.0.0.0:8081 failed (98: Address already in use)`}, 8081},
 		{[]string{`2026/12/10 15:32:27 [emerg] 93#93: bind() to [::]:8443 failed (98: Address already in use)`}, 8443},
+		// nginx 1.18 on glibc 2.32+ (Ubuntu 22.04) has no text for errno 98
+		{[]string{`2026/12/12 21:16:47 [emerg] 78#78: bind() to 0.0.0.0:8082 failed (98: Unknown error)`, `[emerg] 78#78: still could not bind()`}, 8082},
 	}
 	for _, c := range cases {
 		if got, ok := conflictPort(c.lines, []int{80}); !ok || got != c.want {
@@ -53,6 +55,16 @@ func TestConflictPort(t *testing.T) {
 	}
 	if _, ok := conflictPort([]string{"[emerg] unknown directive"}, []int{80}); ok {
 		t.Error("no conflict without 'Address already in use'")
+	}
+	// another errno, or a 98 that is not an errno, is not a port conflict
+	for _, l := range []string{
+		`[emerg] 78#78: bind() to 0.0.0.0:80 failed (13: Permission denied)`,
+		`[error] 12#12: *98 open() "/var/www/x" failed (2: No such file or directory)`,
+		`upstream 10.0.0.98:8080 timed out (110: Connection timed out)`,
+	} {
+		if _, ok := conflictPort([]string{l}, []int{80}); ok {
+			t.Errorf("%q: not a port conflict", l)
+		}
 	}
 }
 
