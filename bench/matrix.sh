@@ -45,11 +45,11 @@ for d in "${distros[@]}"; do
     cat "$log" >&2
     exit 3
   fi
-  score[$d]="$(grep '^Score:' "$log" | awk '{print $2}')"
+  score[$d]="$(grep '^Score:' "$log" | sed 's/^Score: //')"
   while read -r verdict name rest; do
     cell["$name|$d"]="$verdict"
     [[ " ${scen[*]} " == *" $name "* ]] || scen+=("$name")
-  done < <(grep -E '^(PASS|FAIL)  ' "$log")
+  done < <(grep -E '^(PASS|FAIL|SKIP)  ' "$log")
   echo "$d: ${score[$d]:-?}  (log: $log)" >&2
   if [ "${KEEP_IMAGES:-0}" != 1 ] && [ "${KEEP:-0}" != 1 ]; then
     tag="$(echo "$d" | tr ':/' '--')"
@@ -66,7 +66,7 @@ printf '\n|---|'; for _ in "${distros[@]}"; do printf -- '---|'; done; echo
 for s in "${scen[@]}"; do
   printf '| %s |' "$s"
   for d in "${distros[@]}"; do
-    case "${cell[$s|$d]:-}" in PASS) printf ' ✅ |';; FAIL) printf ' ❌ |';; *) printf ' – |';; esac
+    case "${cell[$s|$d]:-}" in PASS) printf ' ✅ |';; FAIL) printf ' ❌ |';; SKIP) printf ' n/a |';; *) printf ' – |';; esac
   done; echo
 done
 printf '| **score** |'; for d in "${distros[@]}"; do printf ' **%s** |' "${score[$d]:-?}"; done; echo

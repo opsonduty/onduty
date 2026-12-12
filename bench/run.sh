@@ -19,8 +19,10 @@
 #                                     # (default: stop above 80% or below 8G free)
 #
 # A scenario directory may hold docker.flags (extra docker run flags),
-# docker.network (run on a user-defined network) and run.user (always run
-# onduty as this user).
+# docker.network (run on a user-defined network), run.user (always run
+# onduty as this user) and skip (lines "<distro> <reason>": on that distro
+# the scenario cannot be reproduced at all, so it is reported as SKIP with
+# the reason and left out of the score).
 #
 # Runs are parallel-safe: each has a RUN_ID (default: timestamp + PID) that
 # prefixes its container names and gives it its own output directory,
@@ -104,10 +106,15 @@ else
   for d in "$SCEN"/*/; do scenarios+=("$(basename "$d")"); done
 fi
 
-pass=0; total=0
+pass=0; total=0; skipped=0
 results=()
 for s in "${scenarios[@]}"; do
   dir="$SCEN/$s"
+  reason="$(awk -v d="$DISTRO" '$1 == d { $1 = ""; sub(/^ /, ""); print; exit }' "$dir/skip" 2>/dev/null)"
+  if [ -n "$reason" ]; then
+    skipped=$((skipped + 1)); results+=("SKIP  $s  ($reason)"); printf '==> %-16s SKIP\n' "$s"
+    continue
+  fi
   total=$((total + 1))
   name="$PREFIX-$s-$TAG"
   img="onduty-bench/$SET-$s:$TAG"
@@ -196,5 +203,6 @@ done
 echo
 printf '%s\n' "${results[@]}"
 echo
-echo "Score: $pass/$total"
+skipnote=""; [ "$skipped" -gt 0 ] && skipnote=" ($skipped skipped)"
+echo "Score: $pass/$total$skipnote"
 [ "$pass" = "$total" ]
