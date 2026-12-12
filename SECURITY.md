@@ -24,14 +24,18 @@ diagnoses. Concretely:
   (`internal/collect/runner.go`): no shell, fixed system paths, a clean
   environment. Extra, missing or reordered arguments are rejected. Every
   allowed command is read-only (`systemctl list-units`/`is-enabled`,
-  `journalctl`, `dmesg -T`, `postqueue -p`, `exim -bpc`, `chronyc -n
+  `journalctl` (kernel, a unit, or a cron job's syslog tag), `dmesg -T`, `postqueue -p`, `exim -bpc`, `chronyc -n
   tracking`, `timedatectl show`, `fail2ban-client status`, `docker ps`).
 - **No other process execution.** A test fails the build if any package
   other than the runner imports `os/exec`.
 - **File reads** are allow-listed by path and checked again after symlinks
   are resolved. Secrets are deny-listed and never read: `/etc/shadow`,
   `/etc/gshadow`, `/etc/sudoers*`, SSH host keys, private keys,
-  `/proc/*/environ`.
+  `/proc/*/environ`. Two reads are narrower than a path prefix: the script
+  a crontab runs is read (first 64 KiB, `#!` scripts only) just to find
+  the files it writes, and is never quoted in a report, since scripts can
+  hold passwords; local mailboxes (`/var/mail`, `/var/spool/mail`) are read
+  for cron's own messages only, and other mail is skipped and never quoted.
 - **Writes:** the only file onduty can create is the report you ask for
   with `-o`, created with mode 0600.
 - **Network:** one DNS query (`. NS`, nothing about the host) to each
