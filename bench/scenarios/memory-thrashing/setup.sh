@@ -15,7 +15,10 @@ cat > /usr/local/lib/indexer.py <<'PY'
 import mmap, random, sys
 f = open(sys.argv[1], "rb")
 m = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ)
-m.madvise(mmap.MADV_RANDOM)
+# mmap.madvise is Python 3.8+; EL8 and CentOS 7 ship 3.6, where the
+# kernel's default readahead still makes it thrash.
+if hasattr(m, "madvise"):
+    m.madvise(mmap.MADV_RANDOM)
 pages = len(m) // 4096
 s = 0
 while True:
@@ -34,7 +37,10 @@ ln -sf "$py" /usr/local/bin/search-indexer
 ln -sf "$py" /usr/local/bin/web-worker
 /usr/local/bin/web-worker /usr/local/lib/worker.py &
 /usr/local/bin/search-indexer /usr/local/lib/indexer.py /var/lib/search/index.dat &
-echo "$(date -Is) indexer[$!]: started full reindex of /var/lib/search/index.dat" >> /var/log/app.log
+indexer=$!
+echo "$(date -Is) indexer[$indexer]: started full reindex of /var/lib/search/index.dat" >> /var/log/app.log
 sleep 15
+# An indexer that died is a broken scenario, not a miss: never ready.
+kill -0 "$indexer" 2>/dev/null || { echo "search-indexer exited" >&2; exec sleep infinity; }
 echo ONDUTY-READY
 exec sleep infinity
