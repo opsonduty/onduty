@@ -37,7 +37,9 @@ server {
     }
 }
 C
-"$(ls /usr/sbin/php-fpm* | head -1)"
+# -D: EL7's php-fpm.conf says daemonize = no (for systemd), which would
+# block here.
+"$(ls /usr/sbin/php-fpm* | head -1)" -D
 nginx
 sleep 1
 (
