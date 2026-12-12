@@ -15,10 +15,13 @@ else
   sleep infinity &
   HOLDER=$!
   kill -STOP "$HOLDER"
-  echo "$HOLDER" >/var/lib/dnf/rpmdb_lock.pid
+  # dnf (EL8+) keeps its lock pid in /var/lib/dnf; yum (EL7) in /var/run.
+  if command -v dnf >/dev/null; then PM=dnf; LOCK=/var/lib/dnf/rpmdb_lock.pid
+  else PM=yum; LOCK=/var/run/yum.pid; fi
+  echo "$HOLDER" >"$LOCK"
   for _ in 1 2; do
-    { echo "$(date -u '+%Y-%m-%d %H:%M:%S') nightly-update: dnf -y upgrade"
-      timeout 8 dnf -y -C install nano 2>&1; } >>/var/log/nightly-update.log
+    { echo "$(date -u '+%Y-%m-%d %H:%M:%S') nightly-update: $PM -y upgrade"
+      timeout 8 $PM -y -C install nano 2>&1; } >>/var/log/nightly-update.log
   done
 fi
 echo ONDUTY-READY
