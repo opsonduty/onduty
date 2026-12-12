@@ -168,8 +168,9 @@ func TestPlaybooks(t *testing.T) {
 			true, Critical, []string{"its output /var/out/sums was never written"}},
 		{"cron-silent-failure", facts("cron", map[string]any{"kind": "job", "job": "x", "artifact_small": false, "artifact_shrank": false, "artifact_stale": false}), false, "", nil},
 
-		{"runaway-cpu", facts("processes", map[string]any{"pid": 77, "comm": "report-worker", "user": "root", "cpu_pct": 99.6, "age_h": "5m", "cmdline": "/bin/sh /usr/local/bin/report-worker"}),
+		{"runaway-cpu", facts("processes", map[string]any{"pid": 77, "comm": "report-worker", "user": "root", "cpu_pct": 99.6, "age_h": "5m", "cmdline": "/bin/sh /usr/local/bin/report-worker", "housekeeping": false}),
 			true, Warning, []string{"report-worker (pid 77, user root) is using 99.6% CPU", "top -p 77"}},
+		{"runaway-cpu", facts("processes", map[string]any{"pid": 35, "comm": "dnf", "user": "root", "cpu_pct": 98.4, "age_h": "8s", "cmdline": "/usr/libexec/platform-python /usr/bin/dnf makecache --timer", "housekeeping": true}), false, "", nil},
 		{"runaway-cpu", facts("processes", map[string]any{"pid": 1, "comm": "x", "cpu_pct": 30.0}), false, "", nil},
 
 		{"high-load", facts("load", map[string]any{"load1": 9.5, "load5": 8.0, "load15": 4.0, "ncpu": 2, "load1_per_cpu": 4.8}), true, Critical, []string{"9.5 (1m)", "see runaway-cpu findings"}},

@@ -104,3 +104,34 @@ func TestLoadNamesBusiestCommands(t *testing.T) {
 		t.Errorf("evidence: %+v", r.Evidence)
 	}
 }
+
+// TestHousekeeping: the distros' own scheduled jobs are busy by design for a
+// while (EL8's dnf-makecache.timer ran "dnf makecache --timer" at 98% CPU
+// 8s after boot and was reported as runaway); anything else, or the same
+// job stuck for longer, is not housekeeping.
+func TestHousekeeping(t *testing.T) {
+	cases := []struct {
+		cmd  string
+		age  float64
+		want bool
+	}{
+		{"/usr/libexec/platform-python /usr/bin/dnf makecache --timer", 8, true},
+		{"/usr/bin/python3 /usr/bin/dnf-3 makecache --timer", 60, true},
+		{"/usr/bin/python /usr/bin/yum makecache fast", 120, true},
+		{"/bin/sh /usr/lib/apt/apt.systemd.daily update", 30, true},
+		{"/usr/bin/python3 /usr/bin/unattended-upgrade", 300, true},
+		{"/usr/bin/mandb --quiet", 40, true},
+		{"/usr/bin/updatedb.plocate", 90, true},
+		{"/usr/sbin/logrotate /etc/logrotate.conf", 200, true},
+		{"/usr/libexec/platform-python /usr/bin/dnf makecache --timer", 3600, false}, // stuck for an hour
+		{"/bin/sh /usr/local/bin/report-worker", 8, false},
+		{"/usr/bin/dnf -y upgrade", 30, false},
+		{"/usr/local/bin/mandbx-exporter", 10, false},
+		{"/usr/bin/python3 /srv/app/logrotate_helper.py", 10, false},
+	}
+	for _, c := range cases {
+		if got := isHousekeeping(c.cmd, c.age); got != c.want {
+			t.Errorf("isHousekeeping(%q, %v) = %v, want %v", c.cmd, c.age, got, c.want)
+		}
+	}
+}

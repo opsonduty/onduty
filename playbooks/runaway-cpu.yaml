@@ -4,6 +4,9 @@ severity: warning
 fact: processes
 when:
   - cpu_pct >= 80
+  # The distro's own scheduled jobs (dnf makecache, apt-daily, mandb,
+  # updatedb, logrotate) are busy by design for their first 15 minutes.
+  - housekeeping == false
 order_by: -cpu_pct
 finding: >-
   {{.comm}} (pid {{.pid}}, user {{.user}}) is using {{.cpu_pct}}% CPU and has been running for

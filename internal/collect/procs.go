@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -228,6 +229,7 @@ func collectProcesses(ctx context.Context, env *Env) *Fact {
 		f.add(map[string]any{
 			"pid": r.ps.pid, "comm": r.ps.comm, "cmdline": cmdline, "user": user,
 			"cpu_pct": cpu, "rss_mb": rssMB, "age_s": int64(age), "age_h": humanDuration(age),
+			"housekeeping": isHousekeeping(cmdline, age),
 		}, Evidence{
 			Source: fmt.Sprintf("/proc/%d/stat sampled over %.1fs", r.ps.pid, r.dur),
 			Excerpt: fmt.Sprintf("PID     USER      %%CPU  RSS     AGE     COMMAND\n%-7d %-9s %5.1f %-7s %-7s %s",
@@ -235,6 +237,23 @@ func collectProcesses(ctx context.Context, env *Env) *Fact {
 		})
 	}
 	return f
+}
+
+// housekeepingRe matches the distros' own scheduled maintenance jobs, which
+// use a full CPU for a while by design: the package metadata refresh (EL's
+// dnf-makecache.timer runs "dnf makecache --timer" soon after boot and then
+// hourly; Debian/Ubuntu's apt-daily), the man page index and the locate
+// database rebuilds, and log rotation (compressing large logs).
+var housekeepingRe = regexp.MustCompile(`(?:^|/)(?:dnf|yum)(?:-3)? makecache\b|(?:^|/)apt\.systemd\.daily\b|(?:^|/)apt-get update\b|(?:^|/)unattended-upgrades?\b|(?:^|/)mandb\b|(?:^|/)updatedb(?:\.plocate|\.mlocate)?\b|(?:^|/)logrotate\b`)
+
+// housekeepingMaxAge is how long such a job may use a CPU before it counts
+// as runaway: a makecache or mandb stuck for longer is a problem.
+const housekeepingMaxAge = 15 * 60
+
+// isHousekeeping reports whether a busy process is a scheduled maintenance
+// job of the distro that is still within its normal run time.
+func isHousekeeping(cmdline string, ageS float64) bool {
+	return ageS < housekeepingMaxAge && housekeepingRe.MatchString(cmdline)
 }
 
 // cpuGroup is the CPU use of all processes with one command name.
