@@ -3,7 +3,7 @@ FROM ${BASE}
 RUN if command -v apt-get >/dev/null; then \
       apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mariadb-server mariadb-client \
       && rm -rf /var/lib/apt/lists/*; \
-    else dnf install -y mariadb-server mariadb && dnf clean all; fi
+    else pm=$(command -v dnf || command -v yum); $pm install -y mariadb-server mariadb && $pm clean all; fi
 COPY setup.sh /setup.sh
 RUN chmod +x /setup.sh
 CMD ["/setup.sh"]

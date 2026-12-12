@@ -3,6 +3,11 @@
 #
 #   bench/matrix.sh                         # default distros
 #   bench/matrix.sh ubuntu:24.04 debian:12  # chosen distros
+#   EXTENDED=1 bench/matrix.sh              # older releases instead of the default 4:
+#                                           # ubuntu:22.04 ubuntu:20.04 debian:11
+#                                           # almalinux:8 rockylinux:8 centos:7
+#                                           # (centos:7 is EOL: it builds from the
+#                                           # prepared base in bench/bases/centos-7)
 #   AS_USER=nobody bench/matrix.sh          # onduty as a non-root user
 #   SCEN_DIR=bench/blind bench/matrix.sh    # another scenario set
 #   FORCE=1 bench/matrix.sh                 # run even if the host disk is nearly full
@@ -27,7 +32,9 @@ diskguard || exit 3
 RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$}"
 OUT="${OUT:-$ROOT/bench/out/run-$RUN_ID}"
 mkdir -p "$OUT"
-if [ $# -gt 0 ]; then distros=("$@"); else distros=(ubuntu:24.04 debian:12 almalinux:9 rockylinux:9); fi
+if [ $# -gt 0 ]; then distros=("$@")
+elif [ "${EXTENDED:-0}" = 1 ]; then distros=(ubuntu:22.04 ubuntu:20.04 debian:11 almalinux:8 rockylinux:8 centos:7)
+else distros=(ubuntu:24.04 debian:12 almalinux:9 rockylinux:9); fi
 
 declare -A cell score
 scen=()

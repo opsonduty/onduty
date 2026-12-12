@@ -80,6 +80,18 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 echo "==> run $RUN_ID, scenarios $SCEN_DIR, distro $DISTRO${ARCH:+ ($ARCH)}${AS_USER:+, onduty runs as $AS_USER}, output $OUT"
 
+# A distro whose stock image cannot install packages any more (CentOS 7:
+# EOL, mirrors gone) has a prepared base in bench/bases/<distro tag>/,
+# built here and used as BASE in place of the stock image.
+BASE="$DISTRO"
+basedir="$ROOT/bench/bases/$(echo "$DISTRO" | tr ':/' '--')"
+if [ -f "$basedir/Dockerfile" ]; then
+  BASE="onduty-bench/base:$TAG"
+  echo "==> building prepared base $BASE from ${basedir#"$ROOT"/}"
+  docker build -q "${PLATFORM[@]}" -t "$BASE" "$basedir" >"$RUNOUT/base.build.log" 2>&1 \
+    || { echo "prepared base failed to build, see $RUNOUT/base.build.log"; exit 2; }
+fi
+
 echo "==> building onduty (static) and scorer"
 ( cd "$ROOT" && CGO_ENABLED=0 GOARCH="${ARCH:-$(go env GOARCH)}" go build -trimpath -o "$OUT/onduty" ./cmd/onduty ) \
   || { echo "build failed: onduty cannot run, every scenario scores 0"; BUILD_FAILED=1; }
@@ -106,7 +118,7 @@ for s in "${scenarios[@]}"; do
   if [ "${BUILD_FAILED:-0}" = 1 ]; then
     results+=("FAIL  $s  (onduty did not build)"); echo FAIL; continue
   fi
-  if ! docker build -q "${PLATFORM[@]}" --build-arg "BASE=$DISTRO" -t "$img" "$dir" >"$RUNOUT/$s.build.log" 2>&1; then
+  if ! docker build -q "${PLATFORM[@]}" --build-arg "BASE=$BASE" -t "$img" "$dir" >"$RUNOUT/$s.build.log" 2>&1; then
     results+=("FAIL  $s  (docker build failed, see $RUNOUT/$s.build.log)"); echo FAIL; continue
   fi
 

@@ -5,7 +5,7 @@ FROM ${BASE}
 RUN if command -v apt-get >/dev/null; then \
       apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nginx apache2 \
       && rm -rf /var/lib/apt/lists/*; \
-    else dnf install -y nginx httpd && dnf clean all; fi
+    else pm=$(command -v dnf || command -v yum); $pm install -y nginx httpd && $pm clean all; fi
 COPY setup.sh /setup.sh
 RUN chmod +x /setup.sh
 CMD ["/setup.sh"]

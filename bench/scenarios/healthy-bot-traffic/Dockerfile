@@ -3,7 +3,7 @@ FROM ${BASE}
 RUN if command -v apt-get >/dev/null; then \
       apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nginx mariadb-server mariadb-client curl \
       && rm -rf /var/lib/apt/lists/*; \
-    else dnf install -y nginx mariadb-server mariadb && dnf clean all; fi
+    else pm=$(command -v dnf || command -v yum); $pm install -y nginx mariadb-server mariadb && $pm clean all; fi
 RUN mkdir -p /var/www/shop/images /var/www/shop/.git && echo '<h1>shop</h1>' > /var/www/shop/index.html \
     && echo 'logo' > /var/www/shop/images/logo.png \
     && echo 'DB_PASSWORD=x' > /var/www/shop/.env && echo '[core]' > /var/www/shop/.git/config \

@@ -4,7 +4,7 @@ FROM ${BASE}
 RUN if command -v apt-get >/dev/null; then \
       apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus \
       && rm -rf /var/lib/apt/lists/*; \
-    else dnf install -y systemd dbus-broker && dnf clean all; fi
+    else pm=$(command -v dnf || command -v yum); $pm install -y systemd dbus-broker && $pm clean all; fi
 COPY report-exporter queue-worker /usr/local/bin/
 COPY report-exporter.service queue-worker.service onduty-ready.service /etc/systemd/system/
 RUN chmod 755 /usr/local/bin/report-exporter /usr/local/bin/queue-worker \
