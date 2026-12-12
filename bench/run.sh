@@ -7,6 +7,11 @@
 #   bench/run.sh disk-full    # only the named ones
 #   KEEP=1 bench/run.sh ...   # keep containers and reports for debugging
 #   DISTRO=almalinux:9 bench/run.sh   # base image (default debian:12)
+#   ARCH=arm64 bench/run.sh           # build onduty for this GOARCH and run the
+#                                     # scenarios as --platform linux/<ARCH>
+#                                     # (default: the host's; a foreign arch needs
+#                                     # qemu binfmt: docker run --privileged --rm
+#                                     # tonistiigi/binfmt --install arm64)
 #   AS_USER=nobody bench/run.sh       # run onduty as this user inside the container
 #   MAX_SETUP_RETRIES=0 bench/run.sh  # no restart of a scenario whose container dies
 #                                     # before it is ready (default 2; retries are logged)
@@ -49,6 +54,14 @@ SET="$(basename "$SCEN")"
 SCORE_FLAGS=()
 [ "$SET" = blind ] && SCORE_FLAGS=(-any)
 TAG="$(echo "$DISTRO" | tr ':/' '--')"
+ARCH="${ARCH:-}"
+PLATFORM=()
+if [ -n "$ARCH" ]; then
+  PLATFORM=(--platform "linux/$ARCH")
+  # Image tags and output dirs carry the arch, so an arm64 run never reuses
+  # (or overwrites) the host-arch images of the same distro.
+  TAG="$TAG-$ARCH"
+fi
 RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$}"
 OUT="${OUT:-$ROOT/bench/out/run-$RUN_ID}"
 # docker -v needs an absolute host path: a relative OUT is taken from the
@@ -65,10 +78,10 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-echo "==> run $RUN_ID, scenarios $SCEN_DIR, distro $DISTRO${AS_USER:+, onduty runs as $AS_USER}, output $OUT"
+echo "==> run $RUN_ID, scenarios $SCEN_DIR, distro $DISTRO${ARCH:+ ($ARCH)}${AS_USER:+, onduty runs as $AS_USER}, output $OUT"
 
 echo "==> building onduty (static) and scorer"
-( cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$OUT/onduty" ./cmd/onduty ) \
+( cd "$ROOT" && CGO_ENABLED=0 GOARCH="${ARCH:-$(go env GOARCH)}" go build -trimpath -o "$OUT/onduty" ./cmd/onduty ) \
   || { echo "build failed: onduty cannot run, every scenario scores 0"; BUILD_FAILED=1; }
 ( cd "$ROOT" && go build -o "$OUT/score" ./bench/score ) || exit 2
 
@@ -93,7 +106,7 @@ for s in "${scenarios[@]}"; do
   if [ "${BUILD_FAILED:-0}" = 1 ]; then
     results+=("FAIL  $s  (onduty did not build)"); echo FAIL; continue
   fi
-  if ! docker build -q --build-arg "BASE=$DISTRO" -t "$img" "$dir" >"$RUNOUT/$s.build.log" 2>&1; then
+  if ! docker build -q "${PLATFORM[@]}" --build-arg "BASE=$DISTRO" -t "$img" "$dir" >"$RUNOUT/$s.build.log" 2>&1; then
     results+=("FAIL  $s  (docker build failed, see $RUNOUT/$s.build.log)"); echo FAIL; continue
   fi
 
@@ -118,7 +131,7 @@ for s in "${scenarios[@]}"; do
   for attempt in $(seq 1 $((MAX_SETUP_RETRIES + 1))); do
     docker rm -f "$name" >/dev/null 2>&1
     # shellcheck disable=SC2046
-    if ! runerr=$(docker run -d --name "$name" "${netflag[@]}" \
+    if ! runerr=$(docker run -d --name "$name" "${PLATFORM[@]}" "${netflag[@]}" \
       -v "$OUT/onduty:/usr/local/bin/onduty:ro" \
       $(cat "$dir/docker.flags" 2>/dev/null) \
       "$img" 2>&1 >/dev/null); then
