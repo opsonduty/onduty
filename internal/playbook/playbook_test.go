@@ -173,6 +173,10 @@ func TestPlaybooks(t *testing.T) {
 		{"runaway-cpu", facts("processes", map[string]any{"pid": 35, "comm": "dnf", "user": "root", "cpu_pct": 98.4, "age_h": "8s", "cmdline": "/usr/libexec/platform-python /usr/bin/dnf makecache --timer", "housekeeping": true}), false, "", nil},
 		{"runaway-cpu", facts("processes", map[string]any{"pid": 1, "comm": "x", "cpu_pct": 30.0}), false, "", nil},
 
+		{"disk-filling", facts("filesystems", map[string]any{"mount": "/var", "use_pct": 70.0, "growing": true, "fill_eta_s": 500, "grow_rate_h": "17M/s", "avail_h": "8.2G", "fill_eta_h": "8m", "top_file": "/var/log/app/debug.log", "top_file_size_h": "64M", "top_file_writer": "java (pid 9)", "writer_housekeeping": false}),
+			true, Critical, []string{"/var is 70% full and growing 17M/s", "open in java (pid 9)"}},
+		{"disk-filling", facts("filesystems", map[string]any{"mount": "/", "use_pct": 71.0, "growing": true, "fill_eta_s": 499, "top_file": "/var/cache/dnf/x/primary.xml.gz", "top_file_writer": "dnf (pid 37)", "writer_housekeeping": true}), false, "", nil},
+
 		{"high-load", facts("load", map[string]any{"load1": 9.5, "load5": 8.0, "load15": 4.0, "ncpu": 2, "load1_per_cpu": 4.8}), true, Critical, []string{"9.5 (1m)", "see runaway-cpu findings"}},
 		{"high-load", facts("load", map[string]any{"load1": 4.4, "load5": 1.4, "load15": 0.6, "ncpu": 2, "load1_per_cpu": 2.2, "top_cpu": "yes x6, ~199% CPU total; java (pid 77), ~12% CPU"}),
 			true, Warning, []string{"2.2 per CPU. Busiest: yes x6, ~199% CPU total; java (pid 77), ~12% CPU", "(here: yes x6, ~199% CPU total"}},

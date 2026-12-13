@@ -11,6 +11,10 @@ when:
   - growing == true
   - use_pct < 95
   - fill_eta_s <= 3600
+  # The file being written is held by the distro's own scheduled job in its
+  # first 15 minutes (EL8's dnf makecache --timer downloading repo
+  # metadata): bounded, not a disk filling up.
+  - writer_housekeeping == false
 critical_if:
   - fill_eta_s <= 900
 order_by: fill_eta_s

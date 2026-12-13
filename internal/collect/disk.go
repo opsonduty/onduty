@@ -270,8 +270,12 @@ func collectFilesystems(ctx context.Context, env *Env) *Fact {
 				fields["top_file"] = rf.path
 				fields["top_file_size_h"] = humanBytes(uint64(rf.size))
 				fields["top_file_writer"] = rf.writer
+				fields["writer_housekeeping"] = housekeepingPID(env, rf.writerPID)
 				ev = append(ev, *rev)
 			}
+		}
+		if _, ok := fields["writer_housekeeping"]; !ok {
+			fields["writer_housekeeping"] = false
 		}
 		f.add(fields, ev...)
 	}
@@ -279,10 +283,11 @@ func collectFilesystems(ctx context.Context, env *Env) *Fact {
 }
 
 type recent struct {
-	path   string
-	size   int64
-	mtime  time.Time
-	writer string
+	path      string
+	size      int64
+	mtime     time.Time
+	writer    string
+	writerPID int // 0: no process has it open
 }
 
 type crowded struct {
@@ -361,6 +366,7 @@ func recentFile(ctx context.Context, env *Env, mountpoint string, since time.Tim
 	// 1. Open files (cheap, names the writer).
 	hidden := false
 	writers := map[string]string{}
+	writerPIDs := map[string]int{}
 	for _, pid := range listPIDs(env) {
 		if pid == env.SelfPID {
 			continue
@@ -385,9 +391,9 @@ func recentFile(ctx context.Context, env *Env, mountpoint string, since time.Tim
 			}
 			w := pid2name(env, pid)
 			if _, dup := writers[t]; !dup {
-				writers[t] = w
+				writers[t], writerPIDs[t] = w, pid
 			}
-			consider(recent{path: t, size: info.Size(), mtime: info.ModTime(), writer: writers[t]})
+			consider(recent{path: t, size: info.Size(), mtime: info.ModTime(), writer: writers[t], writerPID: writerPIDs[t]})
 		}
 	}
 	if hidden && os.Geteuid() != 0 {
@@ -400,7 +406,7 @@ func recentFile(ctx context.Context, env *Env, mountpoint string, since time.Tim
 	err = env.Files.WalkMeta(mountpoint, 200000, func() bool { return ctx.Err() != nil || time.Now().After(deadline) },
 		func(p string, info fs.FileInfo) {
 			walked++
-			consider(recent{path: p, size: info.Size(), mtime: info.ModTime(), writer: writers[p]})
+			consider(recent{path: p, size: info.Size(), mtime: info.ModTime(), writer: writers[p], writerPID: writerPIDs[p]})
 		})
 	if errors.Is(err, ErrWalkBudget) {
 		partial = true

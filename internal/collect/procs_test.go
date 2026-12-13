@@ -135,3 +135,22 @@ func TestHousekeeping(t *testing.T) {
 		}
 	}
 }
+
+// TestHousekeepingPID: disk-filling asks whether the process writing the
+// growing file is such a job (EL8's dnf makecache --timer downloads repo
+// metadata at up to 17 MB/s right after boot).
+func TestHousekeepingPID(t *testing.T) {
+	env := testEnv(t, map[string]string{
+		"/proc/uptime":     "10.0 0\n", // statLine starts every process at 1s: 9s old
+		"/proc/36/stat":    statLine(36, "dnf", 500),
+		"/proc/36/cmdline": "/usr/libexec/platform-python\x00/usr/bin/dnf\x00makecache\x00--timer\x00",
+		"/proc/50/stat":    statLine(50, "pg_dump", 500),
+		"/proc/50/cmdline": "pg_dump\x00-f\x00/backup/db.sql\x00",
+		"/proc/60/cmdline": "/usr/bin/dnf\x00makecache\x00", // no stat: age unknown
+	}, nil)
+	for pid, want := range map[int]bool{36: true, 50: false, 60: false, 0: false, 99: false} {
+		if got := housekeepingPID(env, pid); got != want {
+			t.Errorf("housekeepingPID(%d) = %v, want %v", pid, got, want)
+		}
+	}
+}

@@ -256,6 +256,20 @@ func isHousekeeping(cmdline string, ageS float64) bool {
 	return ageS < housekeepingMaxAge && housekeepingRe.MatchString(cmdline)
 }
 
+// housekeepingPID reports whether pid is such a job (false for pid 0, or
+// when its age or command line cannot be read).
+func housekeepingPID(env *Env, pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	age, _ := procAge(env, pid)
+	cmdB, err := env.Files.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if age < 0 || err != nil {
+		return false
+	}
+	return isHousekeeping(strings.TrimSpace(strings.ReplaceAll(string(cmdB), "\x00", " ")), age)
+}
+
 // cpuGroup is the CPU use of all processes with one command name.
 type cpuGroup struct {
 	comm  string
