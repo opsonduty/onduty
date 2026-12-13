@@ -195,6 +195,15 @@ for s in "${scenarios[@]}"; do
   if verdict=$("$OUT/score" "${SCORE_FLAGS[@]}" "$dir/expected.yaml" "$report" 2>&1); then
     pass=$((pass + 1)); results+=("PASS  $s  $verdict$note"); echo PASS
   else
+    # A finding on a healthy scenario is a false positive, often a flaky
+    # one: keep the full report and the raw facts, taken right after it,
+    # to see what the collectors saw.
+    case "$s" in
+      healthy*|*-healthy-*)
+        cp "$report" "$RUNOUT/$s.fp-report.json"
+        docker exec ${runuser:+-u "$runuser"} "$name" onduty facts >"$RUNOUT/$s.fp-facts.json" 2>>"$RUNOUT/$s.stderr"
+        note="$note  [saved $RUNOUT/$s.fp-report.json and $s.fp-facts.json]" ;;
+    esac
     results+=("FAIL  $s  $verdict$note"); echo FAIL
   fi
   [ "${KEEP:-0}" = 1 ] || docker rm -f "$name" >/dev/null 2>&1

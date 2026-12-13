@@ -56,3 +56,17 @@ func TestScoreAny(t *testing.T) {
 		}
 	}
 }
+
+// TestScorersKeepFindingIDs: scoring must not consume the report, so the
+// false-positive line of either scorer names the finding (it used to read
+// "false positive: " with -any, after score had deleted every id).
+func TestScorersKeepFindingIDs(t *testing.T) {
+	r := rep("service-down")
+	for name, scorer := range map[string]func(expected, report) (bool, string){"score": score, "scoreAny": scoreAny} {
+		for range 2 {
+			if _, why := scorer(expected{Exact: true}, r); why != "false positive: service-down" {
+				t.Errorf("%s: %q", name, why)
+			}
+		}
+	}
+}

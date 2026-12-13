@@ -56,10 +56,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "score:", err)
 		os.Exit(2)
 	}
-	ok, reason := score(exp, rep)
+	scorer := score
 	if *anyFinding {
-		ok, reason = scoreAny(exp, rep)
+		scorer = scoreAny
 	}
+	ok, reason := scorer(exp, rep)
 	fmt.Println(reason)
 	if !ok {
 		os.Exit(1)
@@ -94,14 +95,11 @@ func load(expPath, reportPath string) (expected, report, error) {
 
 func score(exp expected, rep report) (bool, string) {
 	byID := map[string]string{} // id -> lowercased content (id removed)
-	var ids []string
-	for _, f := range rep.Findings {
-		id, _ := f["id"].(string)
-		delete(f, "id") // keywords must match content, not the id
-		raw, _ := json.Marshal(f)
-		byID[id] = strings.ToLower(string(raw))
-		ids = append(ids, id)
+	ids, texts := contentOf(rep) // keywords must match content, not the id
+	for i, id := range ids {
+		byID[id] = texts[i]
 	}
+	ids = append([]string(nil), ids...)
 	sort.Strings(ids)
 
 	pass := true
