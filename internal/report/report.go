@@ -85,6 +85,9 @@ type Report struct {
 	Playbooks   int               `json:"playbooks_run"`
 	Visibility  *Visibility       `json:"visibility,omitempty"`
 	Collectors  []CollectorStatus `json:"collectors"`
+	// Debug holds what a playbook measured when it did not fire, so a miss
+	// explains itself (JSON only; never rendered, never sent to an LLM).
+	Debug map[string]any `json:"debug,omitempty"`
 }
 
 // Build assembles a report.

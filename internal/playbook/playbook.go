@@ -288,3 +288,45 @@ func EvaluateAll(pbs []*Playbook, facts collect.Facts) []*Finding {
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity.rank() < out[j].Severity.rank() })
 	return out
 }
+
+// Miss explains, for each record of the playbook's fact, why it did not
+// match: the fields its conditions read, and the gate that blocked it (a
+// `when` condition that failed, or every `any` condition failing). It
+// reuses the playbook's own conditions, so it cannot drift from the rule.
+// nil when the fact is missing or not OK, or when some record matches.
+func (pb *Playbook) Miss(facts collect.Facts) []map[string]any {
+	fact, ok := facts[pb.Fact]
+	if !ok || fact.Status != collect.StatusOK {
+		return nil
+	}
+	var out []map[string]any
+	for _, r := range fact.Records {
+		if pb.matches(r.Fields) {
+			return nil
+		}
+		m := map[string]any{}
+		for _, c := range append(append([]cond{}, pb.when...), pb.any...) {
+			m[c.field] = r.Fields[c.field]
+		}
+		if s, ok := r.Fields["scope"]; ok {
+			m["scope"] = s
+		}
+		blocked := ""
+		for _, c := range pb.when {
+			if !c.eval(r.Fields) {
+				blocked = fmt.Sprintf("when: %s (is %v)", strings.TrimSpace(c.src), r.Fields[c.field])
+				break
+			}
+		}
+		if blocked == "" && len(pb.any) > 0 {
+			var parts []string
+			for _, c := range pb.any {
+				parts = append(parts, fmt.Sprintf("%s (is %v)", strings.TrimSpace(c.src), r.Fields[c.field]))
+			}
+			blocked = "none of: " + strings.Join(parts, ", ")
+		}
+		m["blocked_by"] = blocked
+		out = append(out, m)
+	}
+	return out
+}

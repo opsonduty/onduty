@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/user"
+	"slices"
 	"strconv"
 	"time"
 
@@ -93,6 +94,7 @@ func runDiagnose(cmd *cobra.Command, cfg config.Config, o diagnoseOpts) error {
 	findings := playbook.EvaluateAll(pbs, facts)
 	rep := report.Build(version, time.Now(), facts, len(pbs), findings)
 	rep.Visibility = visibility(env.Vis)
+	rep.Debug = misses(pbs, facts)
 
 	switch {
 	case o.offline:
@@ -145,4 +147,25 @@ func visibility(v *collect.Visibility) *report.Visibility {
 func isTerminal(f *os.File) bool {
 	st, err := f.Stat()
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+// explainedMisses are the playbooks whose miss is recorded in the JSON
+// report's debug section: what was measured and which gate blocked it.
+// memory-thrashing reads sampled rates that are gone a second later.
+var explainedMisses = []string{"memory-thrashing"}
+
+func misses(pbs []*playbook.Playbook, facts collect.Facts) map[string]any {
+	out := map[string]any{}
+	for _, pb := range pbs {
+		if !slices.Contains(explainedMisses, pb.ID) {
+			continue
+		}
+		if m := pb.Miss(facts); m != nil {
+			out[pb.ID+" (not fired)"] = m
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

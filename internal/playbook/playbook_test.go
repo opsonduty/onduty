@@ -318,3 +318,27 @@ func TestContainerOOMDetailsAndSteps(t *testing.T) {
 		t.Errorf("a removed container cannot be inspected: %s", steps)
 	}
 }
+
+// TestMissExplainsTheGate: a playbook that does not fire says what it
+// read and which gate stopped it, from its own conditions.
+func TestMissExplainsTheGate(t *testing.T) {
+	pb := builtin(t, "memory-thrashing")
+	churn := facts("memory_pressure", map[string]any{"scope": "this container (memory limit 64M)", "psi": true,
+		"stall_pct": 2.2, "refaults_per_s": 6194, "majfaults_per_s": 37, "headroom_pct": 0})
+	m := pb.Miss(churn)
+	if len(m) != 1 {
+		t.Fatalf("miss = %v", m)
+	}
+	want := "none of: stall_pct >= 5 (is 2.2), refaults_per_s >= 10000 (is 6194), majfaults_per_s >= 1000 (is 37)"
+	if m[0]["blocked_by"] != want || m[0]["refaults_per_s"] != 6194 || m[0]["headroom_pct"] != 0 || m[0]["scope"] == nil {
+		t.Errorf("miss = %v", m[0])
+	}
+	roomy := facts("memory_pressure", map[string]any{"stall_pct": 12.0, "refaults_per_s": 53175, "majfaults_per_s": 6, "headroom_pct": 14})
+	if got := pb.Miss(roomy)[0]["blocked_by"]; got != "when: headroom_pct <= 10 (is 14)" {
+		t.Errorf("blocked_by = %v", got)
+	}
+	firing := facts("memory_pressure", map[string]any{"stall_pct": 12.0, "refaults_per_s": 53175, "majfaults_per_s": 6, "headroom_pct": 0})
+	if m := pb.Miss(firing); m != nil {
+		t.Errorf("a firing playbook has no miss: %v", m)
+	}
+}
