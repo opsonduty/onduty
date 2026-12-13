@@ -23,5 +23,5 @@ for _ in $(seq 1 15); do
     curl -s -o /dev/null -H 'Host: shop.example.com' "http://127.0.0.1$p"
   done
 done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

@@ -16,5 +16,5 @@ fi
 echo "=== $(date -u) package maintenance ===" >>"$LOG"
 update >>"$LOG" 2>&1
 echo "=== package maintenance exit $? ===" >>"$LOG"
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

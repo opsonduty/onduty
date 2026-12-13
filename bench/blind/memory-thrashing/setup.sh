@@ -23,5 +23,5 @@ while True:
 P
 python3 /opt/reports/build_report.py &
 sleep 20
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

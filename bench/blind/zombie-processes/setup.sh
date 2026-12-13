@@ -4,5 +4,5 @@
 sh -c 'for i in $(seq 1 60); do /usr/local/bin/queue-job 1 & done
        exec /usr/local/bin/queue-supervisor infinity' &
 sleep 4
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

@@ -36,5 +36,5 @@ for n in $(seq 14 -1 1); do
   touch -d "$n days ago 02:30:04" "$f"
   echo "$(ts "$n days ago 02:30:01") $H $TAG[$((3000 + n))]: (root) CMD (/usr/local/bin/db-backup.sh >/dev/null 2>&1)" >>"$CRONLOG"
 done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

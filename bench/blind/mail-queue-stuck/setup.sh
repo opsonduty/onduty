@@ -14,5 +14,5 @@ for i in $(seq 1 300); do
     "$i" $((10400 + i)) | sendmail -f shop@example.com "customer$i@example.net"
 done
 sleep 25
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

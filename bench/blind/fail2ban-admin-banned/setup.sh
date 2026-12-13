@@ -44,5 +44,5 @@ for _ in $(seq 1 20); do
   fail2ban-client status sshd 2>/dev/null | grep -q "$ADMIN" && break
   sleep 1
 done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

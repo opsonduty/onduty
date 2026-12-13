@@ -11,5 +11,5 @@ mkdir -p /var/log/shop
   done
 ) &
 sleep 8
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

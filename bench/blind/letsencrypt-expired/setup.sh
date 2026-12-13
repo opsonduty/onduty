@@ -96,5 +96,5 @@ chmod 700 /var/log/letsencrypt
 
 nginx
 sleep 1
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

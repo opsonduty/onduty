@@ -18,5 +18,5 @@ for _ in $(seq 1 50); do
   [ "${use:-0}" -ge 90 ] && break
   sleep 1
 done
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity

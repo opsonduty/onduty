@@ -33,5 +33,5 @@ for m in 30 20 10 5 2; do
   echo "$now ERROR webhook delivery failed: curl: (60) SSL certificate problem: certificate is not yet valid" >>/var/log/shop/app.log
 done
 sleep 3
-touch /tmp/onduty-ready
+echo ONDUTY-READY
 exec sleep infinity
