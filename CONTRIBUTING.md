@@ -151,7 +151,14 @@ setup.sh        break things, then: echo ONDUTY-READY; exec sleep infinity
                 nothing inside the container before it)
 expected.yaml   what onduty must report
 docker.flags    optional extra `docker run` flags
+skip            optional "<distro> <reason>" lines: where the scenario
+                cannot be reproduced at all (not where onduty misses it),
+                reported as SKIP and left out of the score
 ```
+
+The Dockerfile's package step must work on both families and on old
+releases: `apt-get` on Debian/Ubuntu, else `pm=$(command -v dnf || command -v yum)`
+(CentOS 7 has only yum). Check it with `EXTENDED=1 bench/matrix.sh`.
 
 `expected.yaml`:
 

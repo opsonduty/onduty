@@ -444,6 +444,60 @@ reading it.
 
 Run it with `SCEN_DIR=bench/blind bench/matrix.sh`.
 
+### Older releases and arm64
+
+**What a container run tests.** Every scenario runs in a container, and
+containers share the host's kernel. A run "on CentOS 7" tests CentOS 7's
+**userland**: its paths (`/var/log/maillog`, `/var/run/yum.pid`), its tools
+and their versions (Postfix 2.10, PHP 5.4, Python 3.6, nginx 1.18), its
+config defaults and its log formats. It does **not** test CentOS 7's kernel:
+`/proc`, cgroups, PSI and the kernel log all come from the bench host
+(kernel 7.0, cgroup v2). Old-kernel behaviour, such as the pre-5.0 OOM
+message ("Kill process ... or sacrifice child"), is covered by unit tests
+only, from real log excerpts, not by the bench.
+
+**Extended matrix** (`EXTENDED=1 bench/matrix.sh`, opt-in, as root):
+
+| | ubuntu:22.04 | ubuntu:20.04 | debian:11 | almalinux:8 | rockylinux:8 | centos:7 |
+|---|---|---|---|---|---|---|
+| **score** | **38/38** | **38/38** | **38/38** | **36/38** ¹ | **37/38** ¹ | **37/37** ² |
+
+¹ Measured before the last fix. `systemd-failed` failed on both EL8s on a
+false disk-filling finding: EL8's `dnf makecache --timer` was downloading
+repo metadata at boot. That is fixed (a distro's own scheduled job is not a
+disk filling up, nor a runaway process, in its first 15 minutes) and the
+scenario now passes 3 of 3 runs on each. `healthy-memory-busy` raised a false
+memory-thrashing finding once on AlmaLinux 8. It passed in 13 runs since,
+and the cause is not found: it stays on the list.
+² `systemd-failed` is skipped on CentOS 7: its systemd 219 cannot run as
+PID 1 on a cgroup v2-only host. That is the host kernel, not CentOS 7, so
+the scenario says so in its `skip` file and the run reports SKIP with the
+reason, outside the score.
+
+CentOS 7 and Debian 11 are end of life, so their mirrors are gone. They are
+built from prepared bases in `bench/bases/`: vault.centos.org (with the
+kernel.org vault copy as a fallback) plus the EPEL 7 archive, and
+archive.debian.org. Packages are still signature-checked.
+
+Bugs this matrix found, now fixed:
+
+- nginx 1.18 on Ubuntu 22.04 logs a port conflict as
+  `bind() ... failed (98: Unknown error)`, because glibc 2.32+ dropped the
+  table nginx took its error text from. onduty now reads errno 98 as
+  "address in use" and names the process holding the port.
+- EL8's `dnf makecache --timer` was reported as a runaway process (98% CPU)
+  and as a disk filling up (repo metadata at up to 17 MB/s).
+
+**arm64** (`ARCH=arm64 bench/run.sh ...`): an arm64 build of onduty runs in
+`linux/arm64` containers under qemu user emulation (register it once with
+`docker run --privileged --rm tonistiigi/binfmt --install arm64`). On
+debian:12, healthy, nginx-crashed, disk-full, oom-took-nginx and
+ssl-expiring score 5/5. The run took 2m41s with image builds and 43s
+cached, against about 1m on amd64. One `onduty diagnose` took 5.3s on
+arm64 and 5.1s on amd64: the time goes to the fixed sampling windows, not to
+CPU, so emulation barely shows. This checks the arm64 build and its
+userland, not arm64 hardware: under qemu the kernel is still the amd64 host's.
+
 `bench/run.sh` runs one distro (`DISTRO=almalinux:9`), `bench/matrix.sh` all of
 them. Needs Docker. Runs are parallel-safe: each gets its own container names
 and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
@@ -452,6 +506,7 @@ and output directory (`bench/out/run-<id>/`; `bench/out/latest` is the newest).
 
 - Linux on amd64 or arm64. The binary is static: no runtime dependencies.
 - Tested on Ubuntu 24.04, Debian 12, AlmaLinux 9 and Rocky 9. AlmaLinux and Rocky are rebuilds of RHEL, so RHEL 9, Oracle Linux, CentOS Stream and CloudLinux should behave the same.
+- Also run on the userland of Ubuntu 22.04 and 20.04, Debian 11, AlmaLinux 8, Rocky 8 and CentOS 7, on a recent kernel (see [Older releases and arm64](#older-releases-and-arm64): old kernels are covered by unit tests only).
 - Root is recommended for full visibility. Without it, onduty still runs and lists what it couldn't read.
 
 ## Uninstall
