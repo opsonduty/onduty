@@ -231,12 +231,63 @@ func TestServicesDisabledUnitNotExpected(t *testing.T) {
 
 func TestServicesIgnoreUnitFilesWithoutSystemd(t *testing.T) {
 	// RHEL containers ship systemctl, which reads unit files offline and says
-	// "disabled", but systemd is not the init, so it manages nothing.
-	env := testEnv(t, map[string]string{"/usr/sbin/nginx": "ELF", "/proc/1/comm": "sh\n"},
+	// "disabled", but systemd is not the init, so it manages nothing: the
+	// answer is the traces the service left, here a log written just now.
+	env := testEnv(t, map[string]string{"/usr/sbin/nginx": "ELF", "/proc/1/comm": "sh\n", "/var/log/nginx/access.log": "GET /\n"},
 		fakeRunner{"systemctl is-enabled nginx.service": {Stdout: "disabled\n", ExitCode: 1}})
 	f := collectServices(context.Background(), env)
 	if f.Records[0].Fields["expected_running"] != true {
-		t.Fatal("without systemd as init, an installed service is expected to run")
+		t.Fatal("without systemd as init, a service that logged today is expected to run")
+	}
+}
+
+// TestServicesWithoutSystemdNeedIntent: without systemd, an installed
+// service is expected to run only on evidence it was meant to: enabled in
+// another init, a pid file since init started, recent log activity or
+// errors. An apache disabled weeks ago, whose last log is its old errors,
+// is not (blind-v2 healthy-apache-disabled).
+func TestServicesWithoutSystemdNeedIntent(t *testing.T) {
+	old := testNow().Add(-21 * 24 * time.Hour)
+	apacheErr := "[" + old.Format("Mon Jan 02 15:04:05.000000 2006") + "] [core:error] [pid 811:tid 811] (98)Address already in use: AH00072: make_sock: could not bind to address 0.0.0.0:80\n"
+	base := func() map[string]string {
+		return map[string]string{"/usr/sbin/apache2": "ELF", "/proc/1/comm": "sleep\n", "/var/log/apache2/error.log": apacheErr, "/var/log/apache2/access.log": ""}
+	}
+	for _, tc := range []struct {
+		name  string
+		extra map[string]string
+		age   time.Duration // of error.log
+		links []string      // symlinks to create
+		want  bool
+		why   string
+	}{
+		{"old errors, disabled", nil, 21 * 24 * time.Hour, []string{"/etc/rc2.d/K01apache2"}, false, "stopped on purpose"},
+		{"enabled in sysv", nil, 21 * 24 * time.Hour, []string{"/etc/rc3.d/S01apache2"}, true, "/etc/rc3.d/S01apache2"},
+		{"enabled in openrc", nil, 21 * 24 * time.Hour, []string{"/etc/runlevels/default/apache2"}, true, "/etc/runlevels/default/apache2"},
+		{"fresh pid file", map[string]string{"/run/apache2/apache2.pid": "811\n"}, 21 * 24 * time.Hour, nil, true, "pid file /run/apache2/apache2.pid"},
+		{"log written today", nil, time.Hour, nil, true, "/var/log/apache2/error.log written"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := base()
+			for k, v := range tc.extra {
+				files[k] = v
+			}
+			env := testEnv(t, files, fakeRunner{})
+			at := testNow().Add(-tc.age)
+			if err := os.Chtimes(env.Files.Root+"/var/log/apache2/error.log", at, at); err != nil {
+				t.Fatal(err)
+			}
+			for _, l := range tc.links {
+				symlink(t, env.Files, l, "../init.d/apache2")
+			}
+			r := collectServices(context.Background(), env).Records[0]
+			if r.Fields["expected_running"] != tc.want {
+				t.Fatalf("expected_running = %v, want %v: %+v", r.Fields["expected_running"], tc.want, r)
+			}
+			last := r.Evidence[len(r.Evidence)-1]
+			if !strings.Contains(last.Excerpt, tc.why) {
+				t.Errorf("evidence %q lacks %q", last.Excerpt, tc.why)
+			}
+		})
 	}
 }
 

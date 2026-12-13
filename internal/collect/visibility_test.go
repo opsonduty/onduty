@@ -39,7 +39,11 @@ func TestServiceDownWithUnreadableLogSaysSo(t *testing.T) {
 	}
 	f := collectServices(context.Background(), env)
 	r := f.Records[0]
-	if r.Fields["unreadable_logs"] != "/var/log/nginx/error.log" || !strings.Contains(r.Evidence[len(r.Evidence)-1].Excerpt, "permission denied") {
+	denied := false
+	for _, e := range r.Evidence {
+		denied = denied || (e.Source == "/var/log/nginx/error.log" && strings.Contains(e.Excerpt, "permission denied"))
+	}
+	if r.Fields["unreadable_logs"] != "/var/log/nginx/error.log" || !denied {
 		t.Fatalf("record: %+v", r)
 	}
 }
