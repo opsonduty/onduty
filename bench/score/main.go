@@ -94,7 +94,7 @@ func load(expPath, reportPath string) (expected, report, error) {
 }
 
 func score(exp expected, rep report) (bool, string) {
-	byID := map[string]string{} // id -> lowercased content (id removed)
+	byID := map[string]string{}  // id -> lowercased content (id removed)
 	ids, texts := contentOf(rep) // keywords must match content, not the id
 	for i, id := range ids {
 		byID[id] = texts[i]
