@@ -1,0 +1,5 @@
+# HEALTHY: apache is installed but disabled on purpose (nginx replaced it and
+# serves the site); its old "Address already in use" errors are from the day
+# of the switch, three weeks ago. Nothing to report.
+expect: []
+exact: true

@@ -1,0 +1,8 @@
+# MariaDB is up, but the index of the MyISAM table wordpress.wp_options is
+# corrupt (error 126; automatic MyISAM recovery is off): every page fails.
+expect:
+  - finding: mysql-table-crashed
+    keywords: ["wp_options"]
+  - finding: mysql-table-crashed
+    keywords: ["crashed", "corrupt", "repair"]
+exact: true

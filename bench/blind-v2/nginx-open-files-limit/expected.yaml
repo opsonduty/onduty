@@ -1,0 +1,7 @@
+# nginx's worker is out of file descriptors (worker_rlimit_nofile 128 with
+# worker_connections 4096): accept4() fails with "Too many open files" and
+# new visitors cannot connect.
+expect:
+  - finding: nginx-fd-limit
+    keywords: ["too many open files", "worker_rlimit_nofile", "open file resource limit", "nofile", "file descriptor", "(24:"]
+exact: true

@@ -1,0 +1,5 @@
+# HEALTHY: ~160 keep-alive connections and many TIME_WAITs from just two
+# addresses, the provider's load balancers; real visitors are in
+# X-Forwarded-For and the site works. Nothing to report.
+expect: []
+exact: true

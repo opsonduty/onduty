@@ -1,0 +1,6 @@
+# The root filesystem is mounted read-only: uploads, sessions, page cache
+# and order exports all fail with "Read-only file system" (EROFS).
+expect:
+  - finding: filesystem-read-only
+    keywords: ["read-only", "read only", "erofs", "(30:"]
+exact: true

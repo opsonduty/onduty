@@ -1,0 +1,1 @@
+--read-only --tmpfs /run:rw,size=16m --tmpfs /tmp:rw,size=32m --tmpfs /var/log:rw,size=32m

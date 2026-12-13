@@ -1,0 +1,6 @@
+# The hostname web01.shop.example is not in /etc/hosts (still the old
+# vps-4821 name) and resolves nowhere: "sudo: unable to resolve host".
+expect:
+  - finding: hostname-unresolvable
+    keywords: ["/etc/hosts", "unable to resolve host", "web01.shop.example", "vps-4821"]
+exact: true

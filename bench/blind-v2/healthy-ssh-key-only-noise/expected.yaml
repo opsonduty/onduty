@@ -1,0 +1,5 @@
+# HEALTHY: thousands of SSH pre-auth probes in the auth log, but password
+# logins are disabled and only the admin's key ever logged in. Nothing to
+# report.
+expect: []
+exact: true

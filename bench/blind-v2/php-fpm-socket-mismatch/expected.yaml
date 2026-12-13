@@ -1,0 +1,9 @@
+# Every PHP request is a 502: nginx passes PHP to the old version's socket
+# (/run/php/php7.4-fpm.sock on Debian, remi php74's socket on EL), which no
+# longer exists; php-fpm runs on its new socket.
+expect:
+  - finding: php-fpm-socket
+    keywords: ["php7.4-fpm.sock", "php74"]
+  - finding: php-fpm-socket
+    keywords: ["no such file", "502", "bad gateway", "does not exist"]
+exact: true

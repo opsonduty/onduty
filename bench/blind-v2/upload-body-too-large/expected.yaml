@@ -1,0 +1,6 @@
+# Uploads over 1 MB fail with 413: nginx's client_max_body_size is still the
+# 1m default ("client intended to send too large body").
+expect:
+  - finding: upload-too-large
+    keywords: ["client_max_body_size", "too large body", "request entity too large", "content too large", "body too large"]
+exact: true

@@ -1,0 +1,9 @@
+# The hosting account shopacct is at its process limit (nproc 40): ~40 hung
+# img-resize processes; its cron, PHP and shell fail with
+# "Resource temporarily unavailable".
+expect:
+  - finding: user-process-limit
+    keywords: ["shopacct", "48231", "img-resize"]
+  - finding: user-process-limit
+    keywords: ["nproc", "max processes", "process limit", "resource temporarily unavailable", "cannot fork", "fork"]
+exact: true

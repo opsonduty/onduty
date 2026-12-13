@@ -1,0 +1,9 @@
+# Key logins for "deploy" are refused: /home/deploy is group-writable
+# (chgrp -R www, chmod -R 775) and sshd's StrictModes rejects the authorized_keys
+# ("bad ownership or modes for directory /home/deploy").
+expect:
+  - finding: ssh-key-refused
+    keywords: ["/home/deploy"]
+  - finding: ssh-key-refused
+    keywords: ["bad ownership", "modes", "strictmodes", "writable", "775"]
+exact: true

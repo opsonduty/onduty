@@ -1,0 +1,8 @@
+# https://shop.example.com is served with the certificate of the old domain
+# oldshop.example (not expired): every browser gets a name mismatch.
+expect:
+  - finding: tls-name-mismatch
+    keywords: ["oldshop.example"]
+  - finding: tls-name-mismatch
+    keywords: ["match", "not valid for", "server_name", "subjectaltname", "subject alternative", "does not cover"]
+exact: true
