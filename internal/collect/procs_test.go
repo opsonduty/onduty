@@ -154,3 +154,25 @@ func TestHousekeepingPID(t *testing.T) {
 		}
 	}
 }
+
+// TestHousekeepingRunning: dnf makecache closes each metadata file as soon
+// as it is downloaded, so the growing file often has no writer; disk-filling
+// then asks whether a refresh is running at all.
+func TestHousekeepingRunning(t *testing.T) {
+	files := map[string]string{
+		"/proc/uptime":     "10.0 0\n",
+		"/proc/50/stat":    statLine(50, "nginx", 5),
+		"/proc/50/cmdline": "nginx: worker process\x00",
+	}
+	if housekeepingRunning(testEnv(t, files, nil)) {
+		t.Error("only nginx runs: no housekeeping")
+	}
+	files["/proc/37/stat"] = statLine(37, "dnf", 500)
+	files["/proc/37/cmdline"] = "/usr/libexec/platform-python\x00/usr/bin/dnf\x00makecache\x00--timer\x00"
+	if !housekeepingRunning(testEnv(t, files, nil)) {
+		t.Error("dnf makecache --timer runs: housekeeping")
+	}
+	if !hasPrefix("/var/cache/dnf/baseos-3e60/repodata/71f8-primary.xml.gz", pkgCacheDirs) || hasPrefix("/var/cache/dnfx/a", pkgCacheDirs) || hasPrefix("/var/log/app.log", pkgCacheDirs) {
+		t.Error("pkgCacheDirs")
+	}
+}

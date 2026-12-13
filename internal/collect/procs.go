@@ -270,6 +270,16 @@ func housekeepingPID(env *Env, pid int) bool {
 	return isHousekeeping(strings.TrimSpace(strings.ReplaceAll(string(cmdB), "\x00", " ")), age)
 }
 
+// housekeepingRunning reports whether any process is such a job.
+func housekeepingRunning(env *Env) bool {
+	for _, pid := range listPIDs(env) {
+		if pid != env.SelfPID && housekeepingPID(env, pid) {
+			return true
+		}
+	}
+	return false
+}
+
 // cpuGroup is the CPU use of all processes with one command name.
 type cpuGroup struct {
 	comm  string

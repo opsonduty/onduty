@@ -270,7 +270,8 @@ func collectFilesystems(ctx context.Context, env *Env) *Fact {
 				fields["top_file"] = rf.path
 				fields["top_file_size_h"] = humanBytes(uint64(rf.size))
 				fields["top_file_writer"] = rf.writer
-				fields["writer_housekeeping"] = housekeepingPID(env, rf.writerPID)
+				fields["writer_housekeeping"] = housekeepingPID(env, rf.writerPID) ||
+					(rf.writerPID == 0 && hasPrefix(rf.path, pkgCacheDirs) && housekeepingRunning(env))
 				ev = append(ev, *rev)
 			}
 		}
@@ -279,8 +280,45 @@ func collectFilesystems(ctx context.Context, env *Env) *Fact {
 		}
 		f.add(fields, ev...)
 	}
+	inheritHousekeeping(f)
 	return f
 }
+
+// inheritHousekeeping: in a container, / (overlay) and Docker's bind mounts
+// (/etc/hostname, /etc/hosts) are one host filesystem seen twice. The
+// growing file is found only under /, so a bind mount that grows with no
+// file of its own takes /'s housekeeping verdict when statfs shows the same
+// filesystem: the same size, and free space that differs by no more than
+// what was measured growing.
+func inheritHousekeeping(f *Fact) {
+	for i := range f.Records {
+		r := f.Records[i].Fields
+		if r["growing"] != true || r["top_file"] != nil || r["writer_housekeeping"] == true {
+			continue
+		}
+		for j := range f.Records {
+			o := f.Records[j].Fields
+			if i == j || o["writer_housekeeping"] != true || o["size_bytes"] != r["size_bytes"] {
+				continue
+			}
+			a, _ := r["avail_bytes"].(uint64)
+			b, _ := o["avail_bytes"].(uint64)
+			g1, _ := r["grew_bytes"].(uint64)
+			g2, _ := o["grew_bytes"].(uint64)
+			if diff := max(a, b) - min(a, b); diff <= max(g1, g2) {
+				r["writer_housekeeping"] = true
+				r["same_fs_as"] = o["mount"]
+				break
+			}
+		}
+	}
+}
+
+// pkgCacheDirs hold the package managers' downloaded metadata and packages.
+// A file there that nobody holds open any more, while a metadata refresh
+// is still running, was written by that refresh: it closes each file as
+// soon as it is downloaded.
+var pkgCacheDirs = []string{"/var/cache/dnf", "/var/cache/yum", "/var/cache/apt", "/var/lib/apt/lists"}
 
 type recent struct {
 	path      string

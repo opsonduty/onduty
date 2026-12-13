@@ -199,3 +199,29 @@ func TestInodesExhaustedNamesCrowdedDir(t *testing.T) {
 		t.Errorf("evidence: %+v", ev)
 	}
 }
+
+// TestInheritHousekeeping: on Rocky 8, dnf makecache grew / (overlay) and,
+// seen through the same host filesystem, /etc/hostname. / named the dnf
+// cache file and was let off; /etc/hostname, with no file of its own, was
+// reported as filling. A mount with the same size and free space within
+// the growth is the same filesystem and takes /'s verdict; another disk of
+// the same size but different free space does not.
+func TestInheritHousekeeping(t *testing.T) {
+	const size, grew = uint64(28 << 30), uint64(110 << 20)
+	rec := func(mount string, avail uint64, hk bool, top any) Record {
+		return Record{Fields: map[string]any{"mount": mount, "growing": true, "size_bytes": size, "avail_bytes": avail,
+			"grew_bytes": grew, "writer_housekeeping": hk, "top_file": top}}
+	}
+	f := &Fact{Records: []Record{
+		rec("/", 9<<30, true, "/var/cache/dnf/x/primary.xml.gz"),
+		rec("/etc/hostname", 9<<30-50<<20, false, nil), // sampled a moment later
+		rec("/data", 2<<30, false, nil),                // another 28G disk, filling
+	}}
+	inheritHousekeeping(f)
+	if f.Records[1].Fields["writer_housekeeping"] != true || f.Records[1].Fields["same_fs_as"] != "/" {
+		t.Errorf("/etc/hostname: %v", f.Records[1].Fields)
+	}
+	if f.Records[2].Fields["writer_housekeeping"] != false {
+		t.Errorf("/data is another disk: %v", f.Records[2].Fields)
+	}
+}
