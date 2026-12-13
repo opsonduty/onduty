@@ -10,11 +10,18 @@ fact: memory_pressure
 # And only with no memory left (a cgroup at its limit, a machine with
 # little MemAvailable): with room to spare, refaults are page-cache churn
 # (builds, big reads, backups) that costs nothing.
+# Even at the limit, a busy cgroup re-reads a little cache all the time
+# (a few thousand refaults/s, a few dozen major faults/s, under 3% stall:
+# measured on a healthy 64 MiB container while onduty itself started).
+# Thrashing is when that costs: tasks wait on memory 5% of the time, or
+# pages are read back at 40 MB/s (10000/s), or processes block on disk
+# reads 1000 times a second. The last two hold without PSI (RHEL 8).
 when:
   - headroom_pct <= 10
 any:
-  - stall_pct >= 20
-  - refaults_per_s >= 1000
+  - stall_pct >= 5
+  - refaults_per_s >= 10000
+  - majfaults_per_s >= 1000
 critical_if:
   - stall_pct >= 50
 order_by: -refaults_per_s

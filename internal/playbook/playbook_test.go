@@ -146,6 +146,15 @@ func TestPlaybooks(t *testing.T) {
 		// Page-cache churn on a host with memory to spare (seen on the bench
 		// host during docker builds): refaults, but nothing is short.
 		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "the whole machine", "psi": true, "stall_pct": 0.0, "refaults_per_s": 1828, "majfaults_per_s": 4, "headroom_pct": 72}), false, "", nil},
+		// At the limit, but cheap churn: a healthy busy 64 MiB container
+		// while onduty starts (healthy-memory-busy on almalinux:8, 3 of 20 runs).
+		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "this container (memory limit 64M)", "psi": true, "stall_pct": 2.2, "refaults_per_s": 6194, "majfaults_per_s": 37, "headroom_pct": 0}), false, "", nil},
+		// Same churn without PSI (RHEL 8 boots without it).
+		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "this container (memory limit 64M)", "psi": false, "stall_pct": 0.0, "refaults_per_s": 6194, "majfaults_per_s": 37, "headroom_pct": 0}), false, "", nil},
+		// Refaults at 50000/s with a modest stall (memory-thrashing on almalinux:8).
+		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "this container (memory limit 64M)", "psi": true, "stall_pct": 1.0, "refaults_per_s": 51446, "majfaults_per_s": 18, "headroom_pct": 6}), true, Warning, nil},
+		// Stalled 8% at the limit, few refaults.
+		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "this container (memory limit 64M)", "psi": true, "stall_pct": 8.0, "refaults_per_s": 900, "majfaults_per_s": 18, "headroom_pct": 2}), true, Warning, nil},
 		// Busy but fitting: some refaults, little stall.
 		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "the whole machine", "psi": true, "stall_pct": 3.0, "refaults_per_s": 300, "majfaults_per_s": 300}), false, "", nil},
 		{"memory-thrashing", facts("memory_pressure", map[string]any{"scope": "the whole machine", "psi": false, "stall_pct": 0.0, "refaults_per_s": 0, "majfaults_per_s": 0}), false, "", nil},
