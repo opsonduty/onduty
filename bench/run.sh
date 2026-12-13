@@ -3,7 +3,7 @@
 #
 #   bench/run.sh              # all scenarios
 #   SCEN_DIR=bench/blind bench/run.sh # another scenario set (relative to the repo root or absolute)
-#                             (bench/blind is scored with score -any: keywords vs any finding)
+#                             (blind holdout sets, bench/blind*, are scored with score -any: keywords vs any finding)
 #   bench/run.sh disk-full    # only the named ones
 #   KEEP=1 bench/run.sh ...   # keep containers and reports for debugging
 #   DISTRO=almalinux:9 bench/run.sh   # base image (default debian:12)
@@ -54,7 +54,7 @@ SET="$(basename "$SCEN")"
 # The blind holdout set is scored by keywords against any finding: its
 # expected finding ids were never seen while writing playbooks.
 SCORE_FLAGS=()
-[ "$SET" = blind ] && SCORE_FLAGS=(-any)
+case "$SET" in blind*) SCORE_FLAGS=(-any) ;; esac
 TAG="$(echo "$DISTRO" | tr ':/' '--')"
 ARCH="${ARCH:-}"
 PLATFORM=()
