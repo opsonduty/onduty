@@ -32,4 +32,5 @@ checksum:
 changelog:
   use: github
   filters:
-    exclude: ["^docs:", "^test:", "^style:"]
+    exclude:
+      - '^(docs|test|style|ci|chore)(\(.+\))?:'
