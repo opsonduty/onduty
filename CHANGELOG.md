@@ -11,7 +11,7 @@ All notable changes to onduty. Versions follow [semver](https://semver.org); rel
 - Memory thrashing: memory pressure without an OOM kill, with the process taking the most major faults. A miss records what was measured in the JSON report's `debug` section.
 - Cron checks for what jobs leave behind: outputs and backups that stopped or are a few bytes, errors sent to syslog, unread cron mail.
 - Benchmark on older userlands (Ubuntu 22.04 and 20.04, Debian 11, AlmaLinux 8, Rocky 8, CentOS 7) and on arm64 under emulation.
-- Second blind holdout set (blind-v2): 12 clean-room scenarios.
+- Second blind holdout set (blind-v2): 12 scenarios written by a separate AI agent that never saw onduty's code.
 
 ### Fixed
 

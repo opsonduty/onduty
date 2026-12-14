@@ -4,7 +4,7 @@ How onduty is tested, scenario by scenario. The [README](../README.md#benchmark)
 
 39 scenarios, each a container that breaks itself the way production servers do, run on Ubuntu 24.04, Debian 12, AlmaLinux 9 and Rocky 9. Every playbook has unit tests, and a new playbook needs a scenario ([CONTRIBUTING.md](../CONTRIBUTING.md)). Two existing checks have none yet and are listed there as known gaps: high load, and OOM kills inside other containers. Ten scenarios are **healthy servers full of everyday noise** (old errors in logs, bot traffic, Docker DNS, weekly cron jobs, backups and cleanup jobs, write bursts, a busy box under its memory limit, a web server disabled on purpose) that must report nothing.
 
-Two separate **blind sets**, written apart and never used for tuning, keep the score honest. Their misses are listed below, not hidden.
+Two separate **blind sets**, written by a separate AI agent that never saw onduty's code and never used for tuning, keep the score honest. Their misses are listed below, not hidden.
 
 ## Running it
 
@@ -170,8 +170,8 @@ refaults/s or 1,000 major faults/s.
 
 ## Blind holdout v1: 12/12 on all four distros
 
-`bench/blind/` holds 12 scenarios written by someone who had not read
-onduty's playbooks or code, only the public spec. onduty is never tuned
+`bench/blind/` holds 12 scenarios written by a separate AI agent that
+never saw onduty's code, only the public spec. onduty is never tuned
 against them, so they measure how well it generalises to breakages it was
 not built for. A scenario that gets fixed is "burned": it moves to
 `bench/scenarios/` as `blind-burned-*` and no longer counts (3 so far).
@@ -183,7 +183,7 @@ not built for. A scenario that gets fixed is "burned": it moves to
 ## Blind holdout v2: 2/11 on all four distros
 
 `bench/blind-v2/` holds 12 scenarios (9 broken, 3 healthy) written by a
-clean-room agent that never saw onduty's code or playbooks. One, a healthy
+separate AI agent that never saw onduty's code. One, a healthy
 server with Apache disabled on purpose, caught a false positive (a stopped
 service was reported down from weeks-old errors); that is fixed and the
 scenario is burned, so 11 count.

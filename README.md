@@ -174,7 +174,7 @@ Defaults can live in `~/.config/onduty/config.yaml` (`llm.provider`, `llm.model`
 
 ## Benchmark
 
-Every scenario is a container that breaks itself the way production servers do; onduty runs inside it with `--no-llm` and must name every root cause and nothing else. Ten of them are healthy servers full of everyday noise that must report nothing. The blind sets were written by someone who never saw onduty's code and are never used for tuning.
+Every scenario is a container that breaks itself the way production servers do; onduty runs inside it with `--no-llm` and must name every root cause and nothing else. Ten of them are healthy servers full of everyday noise that must report nothing. The blind sets were written by a separate AI agent that never saw onduty's code, and are never used for tuning.
 
 | Set | Ubuntu 24.04 | Debian 12 | AlmaLinux 9 | Rocky 9 |
 |---|---|---|---|---|
