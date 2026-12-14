@@ -1,0 +1,47 @@
+name: False alarm
+description: onduty reported a problem on a server that was fine.
+title: "false alarm: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A healthy server must report nothing, so false alarms are bugs.
+        The report is masked, but **read it before you paste it** and remove anything you would not post in public.
+        A security problem? Don't open an issue: see [SECURITY.md](https://github.com/opsonduty/onduty/blob/main/SECURITY.md).
+  - type: input
+    id: finding
+    attributes:
+      label: The finding
+      description: Its title as onduty printed it, e.g. "Filesystem filling up fast".
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is not a problem
+      description: What was really going on (a backup, a cron job, a service stopped on purpose ...).
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `onduty diagnose -f markdown`
+      description: Run `sudo onduty diagnose -f markdown --no-llm`. Masked; check it before pasting.
+      render: markdown
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: onduty version
+      description: Output of `onduty version`.
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distro and environment
+      description: e.g. Ubuntu 24.04 VM on AWS, AlmaLinux 9 bare metal, cPanel host, container.
+    validations:
+      required: true

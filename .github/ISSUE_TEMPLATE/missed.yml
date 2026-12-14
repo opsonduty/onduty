@@ -1,0 +1,47 @@
+name: It missed something
+description: Your server had a problem and onduty did not find it, or named the wrong cause.
+title: "missed: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks: a miss on a real server is the most useful report there is.
+        onduty masks passwords, tokens, keys, IPs and emails in its report, but **read the output before you paste it** and remove anything else you would not post in public.
+        A security problem? Don't open an issue: see [SECURITY.md](https://github.com/opsonduty/onduty/blob/main/SECURITY.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What was actually wrong
+      description: The root cause, and how you found it (the command or log line that showed it).
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `onduty diagnose -f markdown`
+      description: Run `sudo onduty diagnose -f markdown --no-llm` while the problem is happening (or as close to it as you can). Masked; check it before pasting.
+      render: markdown
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: onduty version
+      description: Output of `onduty version`.
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distro and environment
+      description: e.g. Ubuntu 24.04 VM on AWS, AlmaLinux 9 bare metal, cPanel host, container.
+    validations:
+      required: true
+  - type: dropdown
+    id: root
+    attributes:
+      label: Run as
+      options: [root (sudo), a normal user]
+    validations:
+      required: true
