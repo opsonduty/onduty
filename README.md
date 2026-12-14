@@ -217,6 +217,3 @@ Security issues: see [SECURITY.md](SECURITY.md).
 
 Apache-2.0.
 
----
-
-<sub>onduty is free and always will be. If you'd rather have a human on call for your servers too, see [Ops on Duty](https://opsonduty.github.io/#oncall).</sub>
